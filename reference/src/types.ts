@@ -38,11 +38,25 @@ export type Frame = {
   pageHeight: number;   // capture logical height
 };
 
+// Optional per-project look. Unset values fall back to the burgundy default.
+export type Theme = {
+  header?: string;      // background of the app-name chip
+  headerInk?: string;   // text color of the app-name chip
+  section?: string;     // background of the section chip
+  sectionInk?: string;  // text color of the section chip
+  ink?: string;         // spotlight ring / accent
+  success?: string;     // spotlight ring for confirmed states
+  pick?: string;        // re-drawn <select> chosen background
+  pickInk?: string;     // re-drawn <select> chosen text
+};
+
 // The lesson script. Write this FIRST; everything else follows it.
 export type Roteiro = {
   duration: number;               // total seconds of the video
   frame?: Frame;                  // default: 1920x1080 over a 1440x810 page
   pointer?: 'mouse' | 'touch';    // touch = fingertip cursor with tap ripple
+  label?: string;                 // app-name chip (default: "Tutorial")
+  theme?: Theme;                  // optional brand colors
   referenceSeed?: number;         // seed used by the TTS reference/take generation
   reference?: string;              // reference sentence (kept for tooling/QA)
   effects?: Record<string, number>; // per-shot action fraction (overrides src/effects.json)

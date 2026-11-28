@@ -64,7 +64,8 @@ function Stage({ shot, previous, frame, edition }: StageProps) {
   const isRead = clip.kind === 'leitura';
   const navClick = shot.id.endsWith('-nav');
   const isSuccess = SUCCESS.has(shot.id);
-  const ink = isSuccess ? '#186142' : '#9e3041';
+  const theme = roteiro.theme ?? {};
+  const ink = isSuccess ? (theme.success ?? '#186142') : (theme.ink ?? '#9e3041');
   const effect = effectFraction(shot.id, clip.kind, roteiro.effects);
 
   // --- camera (zoom + pan) --------------------------------------------------
@@ -148,7 +149,9 @@ function Stage({ shot, previous, frame, edition }: StageProps) {
     {/* re-drawn <select> popup */}
     {showChoices && <div className="stage-options" style={{
       top: popup.y, left: popup.x, width: menuW, transform: `scale(${SCALE * zoom})`,
-    }}>
+      ...(theme.pick ? { '--pick': theme.pick } : {}),
+      ...(theme.pickInk ? { '--pick-ink': theme.pickInk } : {}),
+    } as React.CSSProperties}>
       {(clip.options ?? []).map((item, index) => (
         <div key={index} className={clip.selected === index && optionMove > .55 ? 'chosen' : ''}>{item}</div>
       ))}
@@ -158,7 +161,7 @@ function Stage({ shot, previous, frame, edition }: StageProps) {
     {showCursor && <svg className="stage-vector" viewBox={`0 0 ${AREA_W} ${AREA_H}`}>
       <g transform={`translate(${cursor.x} ${cursor.y})`}>
         {clip.kind === 'clique' && ripple > 0 && ripple < 1 &&
-          <circle r={(touch ? 18 : 8) + ripple * 25} stroke={touch ? '#e7a9b3' : '#a22b43'} strokeWidth={touch ? 5 : 4}
+          <circle r={(touch ? 18 : 8) + ripple * 25} stroke={touch ? (theme.pick ?? '#e7a9b3') : (theme.ink ?? '#a22b43')} strokeWidth={touch ? 5 : 4}
             fill="none" opacity={1 - ripple} />}
         {touch
           ? <g>
@@ -177,6 +180,7 @@ export function TutorialVideo({ timing, edition }: VideoProps) {
   const { roteiro, shots } = EDITIONS[edition];
   const page = roteiro.frame ?? DEFAULT_FRAME;
   const compact = page.width < 1300;   // portrait/phone frames get bigger overlays
+  const theme = roteiro.theme ?? {};
   const frame = useCurrentFrame();
   const index = shots.findIndex((shot) => frame >= shot.first && frame < shot.last);
   const shot = shots[Math.max(0, index)];
@@ -186,7 +190,15 @@ export function TutorialVideo({ timing, edition }: VideoProps) {
   return <AbsoluteFill style={{ background: '#101014' }}>
     <Stage shot={shot} previous={previous} frame={frame} edition={edition} />
     <div className="stage-header" style={compact ? { transform: 'scale(1.35)', transformOrigin: 'top left' } : undefined}>
-      <b>Tutorial</b><span>{section}</span><small>Dados fictícios</small>
+      <b style={theme.header || theme.headerInk ? {
+        ...(theme.header ? { background: theme.header } : {}),
+        ...(theme.headerInk ? { color: theme.headerInk } : {}),
+      } : undefined}>{roteiro.label ?? 'Tutorial'}</b>
+      <span style={theme.section || theme.sectionInk ? {
+        ...(theme.section ? { background: theme.section } : {}),
+        ...(theme.sectionInk ? { color: theme.sectionInk } : {}),
+      } : undefined}>{section}</span>
+      <small>Dados fictícios</small>
     </div>
     <div className="stage-caption" style={compact ? { bottom: '26px' } : undefined}>
       {captions && <span style={compact ? { fontSize: 40 } : undefined}>{captions.text}</span>}

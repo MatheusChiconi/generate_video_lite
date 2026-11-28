@@ -85,7 +85,21 @@ roteiro.cuts.forEach(([at, id, section], index) => {
 });
 if (roteiro.cuts[0]?.[0] !== 0) fail('the first cut must be at 0.');
 
-// --- effects (opcional) ------------------------------------------------------
+// --- label/theme (opcional) --------------------------------------------------
+if (roteiro.label !== undefined && (typeof roteiro.label !== 'string' || !roteiro.label.trim())) {
+  fail('label must be a non-empty string.');
+}
+if (roteiro.theme !== undefined) {
+  if (!roteiro.theme || typeof roteiro.theme !== 'object' || Array.isArray(roteiro.theme)) {
+    fail('theme must be an object.');
+  } else {
+    const allowed = new Set(['header', 'headerInk', 'section', 'sectionInk', 'ink', 'success', 'pick', 'pickInk']);
+    for (const [key, value] of Object.entries(roteiro.theme)) {
+      if (!allowed.has(key)) fail(`theme.${key}: unknown key (allowed: ${[...allowed].join(', ')}).`);
+      if (typeof value !== 'string' || !value.trim()) fail(`theme.${key}: must be a CSS color string.`);
+    }
+  }
+}
 if (roteiro.effects !== undefined) {
   if (!roteiro.effects || typeof roteiro.effects !== 'object' || Array.isArray(roteiro.effects)) {
     fail('effects must be an object mapping capture ids to a fraction between 0 and 1.');
