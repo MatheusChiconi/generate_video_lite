@@ -71,13 +71,16 @@ function Stage({ shot, previous, frame, edition }: StageProps) {
   const center = mid(clip.box);
   const listEnd = listEndFraction(duration);
   const showChoices = isList && p >= effect && p < listEnd + .025;
-  const menuW = clamp(clip.box.width, Math.round(PAGE_W * .14), Math.round(PAGE_W * .28));
+  const menuW = clamp(clip.box.width, Math.round(PAGE_W * .14), Math.round(PAGE_W * (touch ? .62 : .4)));
   const menuH = 8 + (clip.options?.length ?? 0) * 33;
   const menuX = clamp(clip.box.x, 4, PAGE_W - menuW - 4);
   const menuY = clip.box.y + clip.box.height + menuH < PAGE_H - 10
     ? clip.box.y + clip.box.height + 3 : clip.box.y - menuH - 3;
   const anchorY = isList ? (center.y + menuY + menuH / 2) / 2 : center.y;
-  const targetZoom = isScroll || navClick ? 1
+  // A shot that reads the whole page needs no ring/dim (its edges would show
+  // up as stray lines); it also stays at zoom 1 so the full screen is visible.
+  const fullFrame = clip.box.width >= PAGE_W * .97 && clip.box.height >= PAGE_H * .95;
+  const targetZoom = fullFrame || isScroll || navClick ? 1
     : clip.box.width > PAGE_W * .83 ? 1.06 : clip.box.width > PAGE_W * .36 ? 1.12 : 1.22;
   // Camera glides to the target zoom with damped spring physics.
   const zoom = mix(1, targetZoom, camera(local, Math.min(24, Math.max(6, duration / 2))));
@@ -121,7 +124,7 @@ function Stage({ shot, previous, frame, edition }: StageProps) {
   const clickAt = isList && p > .57 ? listEnd - .015 : effect;
   const ripple = (p - clickAt) * duration / 12;
   const showCursor = !isScroll && !isRead;
-  const spotlight = (isScroll ? 0 : showChoices ? .6 : 1) * camera(local, Math.min(12, Math.max(4, duration / 3)));
+  const spotlight = (fullFrame || isScroll ? 0 : showChoices ? .6 : 1) * camera(local, Math.min(12, Math.max(4, duration / 3)));
 
   return <AbsoluteFill className="stage">
     {/* the app screenshot, full screen, no margins */}

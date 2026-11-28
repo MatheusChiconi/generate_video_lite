@@ -7,20 +7,21 @@
 
 /* Re-drawn <select> popup. */
 .stage-options { position: absolute; padding: 4px; border: 1px solid #887984; border-radius: 7px;
-  background: white; box-shadow: 0 3px 12px #39233039; transform-origin: top left; }
+  background: white; box-shadow: 0 3px 12px #39233039; transform-origin: top left;
+  --pick: #f5e1e6; --pick-ink: #6e2532; }
 .stage-options div { font-size: 19px; line-height: 33px; height: 33px; padding-inline: 10px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: "Segoe UI", Arial, sans-serif; }
-.stage-options .chosen { background: #f5e1e6; color: #6e2532; border-radius: 5px; font-weight: 730; }
+.stage-options .chosen { background: var(--pick); color: var(--pick-ink); border-radius: 5px; font-weight: 730; }
 
 /* Compact overlay chip: lesson + section (does not shrink the screen). */
 .stage-header { position: absolute; top: 14px; left: 18px; right: 18px; display: flex; align-items: center; gap: 16px;
   pointer-events: none; }
 .stage-header b { font-size: 24px; font-weight: 750; letter-spacing: -.03em; color: #fff;
-  background: rgba(28,20,30,.72); padding: 6px 14px; border-radius: 9px; font-family: "Segoe UI", Arial, sans-serif; }
+  background: rgba(28,20,30,.96); padding: 6px 14px; border-radius: 9px; font-family: "Segoe UI", Arial, sans-serif; }
 .stage-header span { font-size: 20px; color: #ffe9ea; font-weight: 640;
-  background: rgba(110,22,38,.78); padding: 6px 14px; border-radius: 9px; font-family: "Segoe UI", Arial, sans-serif; }
+  background: rgba(110,22,38,.94); padding: 6px 14px; border-radius: 9px; font-family: "Segoe UI", Arial, sans-serif; }
 .stage-header small { margin-left: auto; font-size: 16px; font-weight: 630; color: #f4eef2;
-  background: rgba(28,20,30,.72); padding: 6px 12px; border-radius: 9px; font-family: "Segoe UI", Arial, sans-serif; }
+  background: rgba(28,20,30,.96); padding: 6px 12px; border-radius: 9px; font-family: "Segoe UI", Arial, sans-serif; }
 
 /* Subtitle pill overlaid at the bottom of the full-screen capture. */
 .stage-caption { position: absolute; left: 0; right: 0; bottom: 20px;
