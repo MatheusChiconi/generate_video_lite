@@ -1,0 +1,6 @@
+node_modules/
+.trabalho/
+output/
+public/capturas/
+public/voz/
+pixel-check.mjs

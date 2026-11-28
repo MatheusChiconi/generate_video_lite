@@ -1,0 +1,470 @@
+---
+name: video-tutorial
+description: Produces didactic, narrated, subtitled tutorial videos of an application, full-screen style, with a simulated pointer, zoom and chapters. Works for desktop web apps (1920x1080, mouse cursor) and mobile editions (1080x1920 portrait, fingertip taps): mobile web via a Playwright phone profile, native Android via adb + uiautomator, native iOS via Mac + Appium with the same record format. Use it to plan the lesson, capture the interface, generate pt-BR narration locally with Chatterbox TTS on CUDA, render with Remotion + FFmpeg, and validate every output. Includes a self-contained demo site and end-to-end self-tests so a new machine can be verified from zero.
+---
+
+# Full-screen narrated video tutorials (capture → voice → render)
+
+This skill reproduces a proven production pipeline for tutorial videos like
+"what's new in version X" walkthroughs: the application screen fills the
+entire frame (no margins), an animated cursor clicks exactly where the
+narrator says, a soft zoom follows each action, subtitles render at the
+bottom, and the MP4 ships with embedded chapters, an SRT file and a chapter
+index. It produces:
+
+* **desktop editions** — 1920×1080 landscape, mouse cursor;
+* **mobile editions** — 1080×1920 portrait, fingertip cursor with tap
+  ripple, for **mobile web apps** (Playwright phone profile with real
+  touch), **native Android apps** (adb + uiautomator) and, with the same
+  record format, **native iOS apps** (Mac + Appium).
+
+Everything below assumes Windows + PowerShell, an NVIDIA GPU and a web app
+reachable in a browser. The pipeline itself is cross-platform apart from the
+TTS setup script.
+
+## 0. How to use this skill (for agents)
+
+1. Read this file top to bottom once.
+2. Copy BOTH the `reference/` folder AND the `tests/` folder of this skill
+   into a NEW empty project folder. That is a complete, runnable project —
+   including a fictional demo site (`public/demo-site/index.html`) and a
+   lesson script matched to it. The tests must sit at `<project>/tests/`.
+3. Follow Step 1 (machine setup), then run `npm install` and
+   `npm run testar` inside the project. It executes the **entire pipeline in
+   mock mode** (real captures, silent narration, real render, real
+   validation) and prints `SELFTEST PASSED`. Do not continue until it passes.
+4. To make a REAL video, replace three things and nothing else:
+   * `src/roteiro.json` — your lesson plan (Step 3);
+   * the `demoWorkflow` function in `scripts/capture.ts` — your app's steps
+     (Step 4);
+   * optionally the header label and `EFFECTS`/`SUCCESS` maps in
+     `src/Video.tsx` (Step 6).
+5. Run the pipeline in order (Step 7–8) and deliver the outputs.
+
+For a **mobile edition**, everything stays the same: write
+`src/roteiro-mobile.json` (same lesson, `"frame"` portrait + `"pointer":
+"touch"`), capture with `npm run capturar:mobile`, narrate with
+`npm run voz:mobile`, render with `npm run renderizar:mobile`, and validate
+every step with the `--mobile` flags (see Step 4b and the tests README).
+`npm run testar:mobile` proves the whole phone pipeline end to end.
+
+If anything fails, read the error, then check the Troubleshooting table at
+the end — every failure mode below has already been seen and solved.
+
+## 1. Machine setup (once per computer)
+
+Install and verify:
+
+| Requirement | Verify command | Expected |
+| --- | --- | --- |
+| Node.js 20.11+ | `node --version` | v20.11 or newer (`import.meta.dirname` is used) |
+| FFmpeg + FFprobe on PATH | `ffmpeg -version` / `ffprobe -version` | version banner |
+| `uv` (installs the TTS Python for you) | `uv --version` | version banner |
+| Git | `git --version` | version banner |
+| Google Chrome | just install it normally | Playwright will drive it via `channel: 'chrome'` |
+| NVIDIA driver (CUDA 12.8 capable) | `nvidia-smi` | shows the GPU |
+| Android platform-tools (`adb`) | `adb --version` | only for native Android capture |
+
+No standalone Python install is required: `setup-tts.ps1` creates a private
+venv with `uv`, and the mock voice (`npm run voz:mock`) is pure Node.
+
+Node dependencies (inside the project): `npm install`.
+Remotion downloads its own headless render browser on the first render
+(~150 MB, one time).
+
+TTS environment (once per machine, ~10 GB of downloads): run
+`npm run preparar:tts`. It creates `.trabalho/tts-venv` with PyTorch CUDA,
+clones the pinned Chatterbox Multilingual pt-BR source, and downloads the
+model weights **verifying each SHA256** (script: `scripts/setup-tts.ps1`).
+The default Brazilian female reference voice is `pt_br_f2.wav`.
+
+Do NOT swap the voice model or reference: the pacing rules in this skill are
+calibrated for this exact setup (Chatterbox Multilingual V3, `pt_br_f2.wav`,
+temperature 0.68, cfg 0.5).
+
+## 2. Project layout (what each file does)
+
+```
+src/roteiro.json         THE lesson plan: narration + cuts + chapters (write first)
+src/roteiro-mobile.json  same lesson for the phone edition (portrait, touch)
+src/captures.json        generated by the capture step (do not edit by hand)
+src/captures-mobile.json generated by the mobile capture step
+src/edition.ts           desktop/mobile editions: shots + subtitle cues
+src/Video.tsx            the Remotion stage: full-screen screenshot, zoom, mouse
+                         or fingertip cursor, spotlight, select popups, captions
+src/types.ts             shared types (incl. the `frame` and `pointer` fields)
+scripts/capture.ts       Playwright: desktop or phone-profile web capture
+scripts/capture-android.ts  native Android via adb + uiautomator (real taps)
+scripts/voice.py         Chatterbox TTS: takes → narration.wav + tempos.json
+scripts/voice-mock.mjs   silent narration with valid timings (pure Node, tests)
+scripts/render.ts        Remotion render + FFmpeg mux + hard validation + SRT
+scripts/setup-tts.ps1    one-time TTS environment setup
+public/capturas/         screenshots (PNG, deduplicated by content hash)
+public/voz/              desktop narration; public/voz-mobile/ — mobile edition
+public/demo-site/        fictional demo app (responsive; used by the self-tests)
+tests/                   selftests + per-stage validators (see tests/README.md)
+output/                  tutorial(-mobile).mp4, legendas(-mobile).srt,
+                         capitulos(-mobile).txt
+.trabalho/               all intermediate work (previa, bundles, TTS weights)
+```
+
+## 3. Plan the lesson — `src/roteiro.json` (write this FIRST)
+
+The roteiro is the single source of truth: narration text, the exact second
+each action happens, and the video duration. Everything else is generated
+from it, and every later stage validates against it.
+
+```jsonc
+{
+  "duration": 82,                          // total seconds, must be an integer
+  "chapters": [ { "at": 0, "title": "Introdução" }, ... ],
+  "speech":  [ { "id": "equipe", "start": 11.30, "limit": 17.10,
+                 "text": "Na lista de equipe, escolha Norte." }, ... ],
+  "cuts":    [ [0, "menu", "Introdução"], [11, "equipe", "Filtro por equipe"], ... ]
+}
+```
+
+* `speech` — one entry per narration line. `id` is a short slug used
+  everywhere (WAV names, validators). The narration must be **spoken within
+  [start, limit]**; the voice step fails loudly if it does not fit. A line may
+  carry `pauses` to sync a mid-sentence instruction with the exact moment its
+  control is highlighted:
+
+```json
+{ "id": "meta", "start": 41.30, "limit": 49.60,
+  "text": "Clique na meta de faturamento dela e digite oito mil e quatrocentos.",
+  "pauses": [{ "at": 45.60, "marker": "e digite" }] }
+```
+
+The part starting with `marker` is spoken at `at`. The marker must appear
+verbatim, prefixed by a space, and `at` must lie strictly inside
+`(start, limit)` — `check-project` enforces all of it.
+* `cuts` — `[second, captureId, sectionLabel]`. At `second`, the video shows
+  the capture `captureId`; `sectionLabel` appears in the top-left chip.
+* `chapters` — embedded in the MP4 and exported to `capitulos.txt`.
+* `frame` (optional) — video + capture viewport size. Default
+  `{ width: 1920, height: 1080, pageWidth: 1440, pageHeight: 810 }` (16:9).
+  Phone editions use portrait frames such as
+  `{ width: 1080, height: 1920, pageWidth: 432, pageHeight: 768 }`; native
+  Android uses the device resolution for BOTH pairs (SCALE = 1). The frame
+  aspect MUST match the screenshot aspect — even dimensions (h264).
+* `pointer` (optional) — `"mouse"` (default) or `"touch"`: touch renders a
+  fingertip cursor with a tap ripple instead of the mouse arrow.
+
+### Pacing rules (calibrated for this voice)
+
+* The voice speaks ~0.44–0.50 s per word; the fitter may accelerate a take up
+  to **1.20x**. Two levels of checking:
+  * **comfortable** (recommended): give each line `words × 0.55 s` of window.
+    `check-project` prints a `TIGHT` note when a line has less.
+  * **hard floor**: `words × 0.50 s` must fit in `window × 1.2` or the plan
+    check fails outright.
+* `limit` of a line must be ≤ `start` of the next line (or `duration`).
+* `limit` of a line must be ≤ `start` of the next line (or `duration`).
+* Start each line ~0.2–0.5 s after the cut that shows the relevant control.
+* **The spoken command must precede the click.** If a line says "click Save",
+  place the cut for that capture so the click animation (default at 79% of the
+  shot) lands *after* the words. For long shots, tune the moment with
+  `EFFECTS` in `src/Video.tsx` (Step 6).
+* Numbers in narration: write them out in words ("oito mil e quatrocentos"),
+  never digits — TTS reads digits inconsistently.
+
+### Chapters that work for a version-walkthrough video
+
+A good structure: Abertura (what's new and the base version) → one chapter
+per feature area → a short chapter for formatting/encerramento. Keep chapter
+titles in the app's language (pt-BR).
+
+## 4. Capture the interface — `scripts/capture.ts`
+
+The capture step drives a REAL browser (Chrome via Playwright) against a
+REAL app and photographs each interaction. Nothing is faked except the
+cursor, which the stage animates later.
+
+* `npm run capturar` — captures the bundled demo site (self-test).
+* `npm run capturar -- --app http://127.0.0.1:PORT/` — captures your app.
+  Start your app yourself (staging/test DB with FICTIONAL data) before
+  running this.
+* `npm run capturar:mobile` — same, in a **phone profile** (432×768 touch
+  viewport, PNG 1080×1920) writing `src/captures-mobile.json`.
+* `TUTORIAL_FAST=1 npm run capturar` — fast selector-iteration mode: runs
+  the same assertions, writes no PNGs (records are not renderable after).
+
+The desktop viewport is fixed at **1440×810 with deviceScaleFactor 1.5**, so
+every PNG is 2160×1215 — exactly 16:9 — and fills the 1920×1080 frame edge
+to edge. The mobile profile is **432×768 with deviceScaleFactor 2.5 and
+`hasTouch`**, so every PNG is 1080×1920 (9:16) and fills the portrait frame.
+
+### The six capture kinds
+
+| kind | helper | what gets recorded | stage behavior |
+| --- | --- | --- | --- |
+| `leitura` | `observe(id, locator, /regex/)` | `before` only | zoom in, spotlight, cursor hidden — the narrator reads |
+| `clique` | `click(id, locator, { same, check, hiddenAfter })` | `before`, optional `after` (+`afterBox`) | cursor travels, **clicks with ripple**, image switches to `after` |
+| `texto` | `type(id, input, '8400', false, true)` | `typing` frames + `after` | cursor clicks the field, characters appear progressively |
+| `lista` | `select(id, selectEl, 'Norte')` | `options` + `selected` + `after` | cursor opens a re-drawn popup, moves to the option, closes |
+| `apontar` | `hover(id, locator)` | `before` + `after` | cursor glides onto the target, no click (tooltips, balloons) |
+| `rolagem` | (see capture.ts `shortScroll` if needed) | `scrollFrames` | animated page scroll |
+
+Rules for writing the workflow (adapt `demoWorkflow` in `scripts/capture.ts`):
+
+1. **One capture per cut id** in `roteiro.json` — same ids, nothing more.
+2. **Assert the state the narration will describe** (`observe` regexes,
+   `click`'s `check`). If the app did not reach the promised state, the
+   capture fails — this is the single best quality gate in the pipeline.
+3. `same: true` records the "after" image on the same target. Use
+   `hiddenAfter: true` when the click makes the target disappear (closing a
+   dialog).
+4. For `<select>` fields pass the exact option label; the helper asserts it
+   exists and records a 5-option popup window.
+5. Capture in a **throwaway database with fictional data only**. Never
+   point it at production data, credentials or backups.
+6. Each run rewrites `src/captures.json` (or `src/captures-mobile.json` in
+   the mobile edition) and deduplicates PNGs by content hash — re-running is
+   cheap and safe.
+
+### Step 4b — Mobile editions (phone resolutions, taps, Android & iOS)
+
+An **edition** is a roteiro file + a captures file + a voice folder +
+a frame. The mobile edition renders **1080×1920 portrait** with a
+**fingertip cursor and tap ripple** (`"pointer": "touch"` in the roteiro).
+
+```jsonc
+// src/roteiro-mobile.json — head of the mobile lesson plan
+{
+  "duration": 82,
+  "frame": { "width": 1080, "height": 1920, "pageWidth": 432, "pageHeight": 768 },
+  "pointer": "touch",
+  ...same chapters/speech/cuts as the desktop edition...
+}
+```
+
+**Mobile web app** (any site that works on a phone):
+
+* `npm run capturar:mobile` — same workflow code as desktop, but the browser
+  runs a phone profile: 432×768 logical viewport with **`hasTouch: true`**,
+  DPR 2.5 → PNGs are exactly 1080×1920; clicks become real taps.
+* The demo site in `public/demo-site` is responsive on purpose — the same
+  lesson runs in both editions.
+
+**Native Android app** (a real .apk on a device/emulator):
+
+1. Install Android platform-tools; enable USB debugging on the device.
+2. `npm run checar:android` (`tests/check-adb.mjs`) — verifies adb, the
+   device, the accessibility dump and one screenshot, and prints the
+   physical resolution.
+3. Set the mobile roteiro `frame` to that resolution with
+   `pageWidth/pageHeight` equal to it (adb coordinates are physical pixels,
+   so SCALE = 1).
+4. Write your workflow in `scripts/capture-android.ts` — it taps, types and
+   swipes through `adb shell input`, and finds elements by
+   `text` / `desc` / `resource-id` from the **uiautomator dump** (no DOM).
+   Run `npm run capturar:android`.
+   Limitations: `input text` is ASCII-only (no accents — install ADBKeyboard
+   for accented demo data); use `clique`/`texto`/`rolagem` kinds, not
+   `lista` (native pickers vary); keep the device awake and unlocked.
+
+**Native iOS app** — needs a Mac and produces the SAME record format:
+
+* Screenshots: `xcrun simctl io booted screenshot app.png` (simulator).
+* Taps/typing/swipes: Appium with the XCUITest driver (WebDriverAgent) —
+  drive it with the same helper semantics as `capture-android.ts`
+  (`find element -> bounding box -> tap -> screenshot after`) and write
+  `src/captures-mobile.json` + PNGs to `public/capturas/`. Everything
+  downstream (voice `--mobile`, render `--mobile`, checks `--mobile`) is
+  identical.
+* The contract is the records file: boxes in device pixels, `kind` one of
+  `clique|leitura|texto|rolagem`, `before`/`after` PNGs at the frame
+  resolution declared in the roteiro.
+
+## 5. Narration — `scripts/voice.py` (Chatterbox Multilingual V3 pt-BR)
+
+After `roteiro.json` is final:
+
+```powershell
+npm run voz          # takes on the GPU + assemble (first full run)
+npm run voz          # re-run after editing text/timings
+```
+
+What happens:
+
+1. **Takes** — every line (and every pause part) is synthesized on the GPU
+   with a deterministic seed (`seed + index*10 + part`), then trimmed of
+   leading/trailing silence by an RMS gate. Takes land in
+   `.trabalho/tts/tomadas/`.
+2. **Assemble** — each take is time-fitted into its window with
+   `ffmpeg atempo` (≤ 1.20x; a longer take FAILS with the exact seconds so
+   you can fix the window), faded, and mixed into
+   `public/voz/narracao.wav` (48 kHz mono) plus one WAV per line.
+   `public/voz/tempos.json` records the final per-line and per-part timing
+   and is validated by the render and by `tests/check-voice.mjs`.
+
+Useful phases:
+
+```powershell
+# advanced: regenerate only chosen lines, or re-mix without the GPU
+.trabalho\tts-venv\Scripts\python.exe -B scripts/voice.py takes --only id1 id2
+.trabalho\tts-venv\Scripts\python.exe -B scripts/voice.py assemble
+npm run voz:mock      # silent track with valid timings (tests, no GPU)
+```
+
+Pauses are declared in `roteiro.json` (Step 3) — both the TTS and the mock
+read the same definition, so timings never diverge between the two paths.
+
+## 6. The stage — `src/Video.tsx` (full-screen style)
+
+The composition renders 1920×1080 (desktop) or 1080×1920 (mobile) at
+30 fps — `calculateMetadata` sizes it from the edition's `frame`:
+
+* the screenshot **fills the whole frame** — no margins, borders or frames;
+* a per-shot **spring-physics zoom** (1 → 1.06/1.12/1.22 depending on
+  target size) pans to the action and a **spotlight** dims + rings the exact
+  element — critically damped, so the camera settles without overshoot;
+* the pointer glides from the previous action to the next one on a
+  **damped spring** (natural hand-like settle): a **mouse arrow** on
+  desktop, a **fingertip circle with a tap ripple** when the roteiro sets
+  `"pointer": "touch"`; clicks/taps get a ripple; `lista` shots re-draw the
+  select popup; `texto` shots replay the typing frames; `apontar` shots
+  hover without clicking;
+* subtitles draw as a translucent pill at the bottom (over the screenshot);
+  a compact chip top-left shows the section; "Dados fictícios" sits top-right.
+
+Tuning knobs in `Video.tsx`:
+
+* `SPRING_GLIDE` / `SPRING_CAMERA` — the fluid-motion layer. Every camera and
+  pointer movement uses Remotion's **deterministic `spring()` physics** (frame
+  based): `GLIDE` arrives with a natural settle (like a real hand), `CAMERA`
+  is critically damped for zoom/spotlight. Tune `damping`/`stiffness` to
+  taste — never replace them with time-based tweens (see below).
+* `EFFECTS` — per-shot fraction when the action lands
+  (default: click/apontar 0.79, list 0.32, text 0.35). Lower it when the
+  narration says "click …" mid-shot so the click happens right after the
+  words.
+* `SUCCESS` — capture ids whose spotlight ring renders in success green
+  (saved/confirmed states).
+* `targetZoom` thresholds — relative to the page width; already correct for
+  both desktop and phone editions.
+
+### Fluid animations: what to use and what to avoid
+
+The stage animates with **Remotion built-ins only** — `spring()`,
+`interpolate()`, `Easing` — because Remotion renders frame-by-frame and
+**out of order**: any animation must be a pure function of the frame number.
+
+| Library / technique | Use it? | Why |
+| --- | --- | --- |
+| Remotion `spring()`, `interpolate()`, `<Sequence>` | ✅ core | deterministic per-frame; the "fluid" feel comes from spring physics |
+| `@remotion/lottie` + lottie-web (After Effects JSON) | ✅ optional | the only external animation format that stays deterministic (the player advances by frame); great for polished intro/outro cards — `npm i @remotion/lottie`, put the .json in `public/`, render `<Lottie …>` inside the composition |
+| remotion-dev/skills (official agent skills) | ✅ companion | `npx remotion skills add` installs `/remotion-markup`, `/remotion-captions` etc. — best practices for the same framework this skill uses |
+| motion (framer-motion), anime.js, Shifty, Ola, TweenJS | ❌ | time/rAF-based engines → non-deterministic in frame rendering (each frame must be self-contained) |
+| motion-canvas, manim, Blender, Godot | ❌ | complete alternative pipelines; adopting one replaces Remotion, not enhances it |
+| three.js / Babylon.js / lume / Proton | ❌ | 3D + particles; disproportionate weight and (Proton) time-based state |
+| two.js / konva | ❌ | our SVG overlay is already sufficient |
+
+## 7. Preview and review (always do this before the final render)
+
+```powershell
+npm run previa        # 960x540 into .trabalho/previa/previa.mp4
+node tests/check-video.mjs --previa
+```
+
+Review discipline:
+
+1. **Watch/scan the preview** end to end.
+2. **Sync audit** — for every line that commands an action, confirm the
+   action happens after the words (see the pacing rules). Fix by moving
+   `start`/`limit`/cuts in `roteiro.json` or adding an `EFFECTS` entry.
+3. Optionally build a contact sheet to eyeball many moments at once:
+
+```powershell
+ffmpeg -y -i .trabalho\previa\previa.mp4 -vf "fps=1/8,scale=480:-1,tile=8x" -frames:v 1 folha.jpg
+```
+
+4. If narration changed, re-run the voice step; if only timings changed,
+   `assemble` is enough. Then re-render the preview.
+
+## 8. Final render and outputs
+
+```powershell
+npm run renderizar
+node tests/check-video.mjs
+```
+
+The render step refuses to produce an invalid file — it validates the
+narration against the roteiro, then asserts on the MP4: h264, exactly
+1920×1080, 30 fps, `duration × 30` frames, AAC audio tagged `por`, chapters
+at the exact planned seconds, and a full decode pass.
+
+Delivered in `output/`:
+
+| file | content |
+| --- | --- |
+| `tutorial.mp4` | Full HD, faststart, loudness-normalized narration, embedded chapters |
+| `legendas.srt` | subtitles (auto-split into ≤ 66-char phrases, timings from `tempos.json`) |
+| `capitulos.txt` | `HH:MM:SS  Chapter title` index |
+
+Rename per project convention if you want versioned names — the checks take
+the paths as they are.
+
+## 9. Tests (run them; they are the tutorial)
+
+`tests/README.md` maps every validator. Minimum loop for a new machine:
+
+```powershell
+npm run testar             # desktop pipeline: capture + mock voice + preview
+npm run testar:mobile       # mobile pipeline: phone profile + portrait render
+npm run checar:android      # native Android: requires a device with USB debugging
+```
+
+For real work, run `check-project --plan` after every roteiro edit,
+`check-project` after capturing, `check-voice` after the voice step, and
+`check-video` after each render. Add `--mobile` to any of them to validate
+the mobile edition (the mock voice is `voz:mock:mobile`). All of them print
+`FAIL <reason>` and exit non-zero on the first problem.
+
+## Troubleshooting (all of these were hit and solved)
+
+| Error | Cause | Fix |
+| --- | --- | --- |
+| `npm install` warns `install-scripts … esbuild` and exits 1 | newer npm blocks postinstall scripts | `npm install-scripts approve esbuild`, then `npm rebuild esbuild` |
+| `does not contain "registerRoot"` during bundling | Remotion needs `registerRoot` in the entry file itself | keep the registration in `src/index.tsx` (the bundled template already does) |
+| `OSError … os error 1455` while loading the TTS model | Windows commit/paging limit (games, other GPU processes) | close memory hogs (check `Get-Process \| Sort PagedMemorySize64 -Desc`), kill leftover `python` processes from timed-out runs, retry |
+| `ReferenceError: __name is not defined` inside `locator.evaluate` | tsx/esbuild renames inner named arrows | do not create named inner functions inside `evaluate`; inline the math |
+| `strict mode violation … resolved to N elements` | selector matched several nodes | use `.filter({ hasText })` or a specific class |
+| `n-xxx-1 leva X s e tem Y s disponíveis` | take longer than window × 1.2 | shorten the sentence or enlarge `start/limit` in roteiro.json, then `assemble` |
+| `… ultrapassou a janela de fala` | pause second too close to part boundary | move the pause second or the line limit |
+| app messages like "session expired" during capture | session ended mid-capture | re-login inside the workflow (second page) and continue |
+| `Elemento sem coordenadas` / boundingBox timeout | target closed/hidden after click | pass `hiddenAfter: true` to `click` |
+| Playwright "browser not found" | Chrome not installed | install Google Chrome (the script uses `channel: 'chrome'`) |
+| `captures is not defined` in a custom stage edit | stage file forgot to import it | `import { captures } from './edition'` |
+| `adb: no device` / empty `adb devices` | USB debugging off or cable data-only | enable Developer options → USB debugging; use a data cable; `adb devices` must list the device |
+| uiautomator dump empty or stale | screen off/locked, animation running | keep the device awake and unlocked; re-run the dump right before each selector lookup |
+| `adb shell input text` garbles accents | `input text` is ASCII-only | use ASCII demo values, or install the ADBKeyboard IME for unicode |
+| ffprobe `duration` mismatch | roteiro changed after rendering | re-run the voice step and re-render |
+
+## Style rules (what makes these videos feel didactic)
+
+* **Show, don't list.** Every claimed feature gets a real click/typing/hover
+  on screen; narration describes what the viewer is seeing right now.
+* Narration in short, concrete sentences. Commands in the imperative, right
+  before the action: "Clique em Salvar alterações."
+* One idea per shot; one chapter per feature area.
+* End a version-walkthrough with a 2–4 sentence recap, and only AFTER that a
+  brief factual note about verification (tests run, what was simulated, and
+  whether migrations are needed) — never turn it into a feature list.
+* Numbers formatted the way the app shows them ("8.400,00"); spoken in
+  words in the narration.
+* Fictional data everywhere in demos; say "dados fictícios" on screen.
+* Prefer `apontar` (hover) shots for tooltips/balloons and `leitura` for
+  reading values; never fake a click when the real flow can be captured.
+
+## Delivery checklist
+
+- [ ] `npm run testar` (and `testar:mobile` for phone editions) passed
+- [ ] roteiro approved: `check-project --plan` (+ `--mobile` for the phone edition)
+- [ ] captures fresh and asserted: `check-project` (+ `--mobile`)
+- [ ] native Android only: `checar:android` OK and the frame matches the device
+- [ ] voice generated and aligned: `check-voice` (+ `--mobile`)
+- [ ] preview reviewed; every commanded action happens after its words
+- [ ] final render validated: `check-video` (+ `--mobile`)
+- [ ] outputs delivered: MP4 + SRT + chapters + the updated source files

@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+// Validates the rendered video with ffprobe (plus a full decode pass) and,
+// for the final render, the subtitle and chapter files.
+//
+//   node tests/check-video.mjs            final render: output/tutorial.mp4
+//   node tests/check-video.mjs --previa   preview: .trabalho/previa/previa.mp4
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const root = resolve(import.meta.dirname, '..');
+const previa = process.argv.includes('--previa');
+const mobile = process.argv.includes('--mobile');
+const suffix = mobile ? '-mobile' : '';
+const video = previa
+  ? resolve(root, '.trabalho', `${mobile ? 'mobile' : 'desktop'}-previa`, 'previa.mp4')
+  : resolve(root, 'output', `tutorial${suffix}.mp4`);
+const roteiro = JSON.parse(readFileSync(resolve(root, mobile ? 'src/roteiro-mobile.json' : 'src/roteiro.json'), 'utf8'));
+const frame = roteiro.frame ?? { width: 1920, height: 1080 };
+const problems = [];
+const fail = (message) => problems.push(message);
+
+if (!existsSync(video)) {
+  console.error(`FAIL ${video} does not exist — render it first (npm run ${mobile ? (previa ? 'previa:mobile' : 'renderizar:mobile') : (previa ? 'previa' : 'renderizar')}).`);
+  process.exit(1);
+}
+
+const probe = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_chapters', '-show_format',
+  '-of', 'json', video], { encoding: 'utf8' }).stdout);
+const videoStream = probe.streams.find(({ codec_type }) => codec_type === 'video');
+const audioStream = probe.streams.find(({ codec_type }) => codec_type === 'audio');
+
+if (videoStream?.codec_name !== 'h264') fail('video codec is not h264.');
+const wantW = previa ? frame.width / 2 : frame.width;
+const wantH = previa ? frame.height / 2 : frame.height;
+if (videoStream?.width !== wantW || videoStream?.height !== wantH) {
+  fail(`resolution ${videoStream?.width}x${videoStream?.height} is not ${wantW}x${wantH}.`);
+}
+if (videoStream?.pix_fmt !== 'yuv420p') fail('pixel format is not yuv420p.');
+if (videoStream?.avg_frame_rate !== '30/1') fail(`frame rate ${videoStream?.avg_frame_rate} is not 30/1.`);
+if (Number(probe.format?.duration) !== roteiro.duration) {
+  fail(`duration ${probe.format?.duration} != roteiro ${roteiro.duration}.`);
+}
+if (Number(videoStream?.nb_frames) !== roteiro.duration * 30) {
+  fail(`frame count ${videoStream?.nb_frames} != ${roteiro.duration * 30}.`);
+}
+if (audioStream?.codec_name !== 'aac' || audioStream?.tags?.language !== 'por') fail('audio must be AAC tagged as por.');
+if (probe.chapters?.length !== roteiro.chapters.length) {
+  fail(`chapters ${probe.chapters?.length ?? 0} != roteiro ${roteiro.chapters.length}.`);
+} else {
+  probe.chapters.forEach((chapter, index) => {
+    if (Math.abs(Number(chapter.start_time) - roteiro.chapters[index].at) > .001) {
+      fail(`chapter ${index + 1} starts at ${chapter.start_time} but should be ${roteiro.chapters[index].at}.`);
+    }
+  });
+}
+
+// Full decode pass — catches truncated or corrupt output.
+const decode = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-xerror', '-i', video,
+  '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], { encoding: 'utf8' });
+if (decode.status !== 0) fail(`decode pass failed: ${decode.stderr}`);
+
+if (!previa) {
+  const srt = resolve(root, 'output', `legendas${suffix}.srt`);
+  const chapters = resolve(root, 'output', `capitulos${suffix}.txt`);
+  if (!existsSync(srt)) fail('output/legendas.srt is missing.');
+  else {
+    const cues = readFileSync(srt, 'utf8').match(/^\d+$/gm)?.length ?? 0;
+    if (!cues) fail('legendas.srt has no cues.');
+    else console.log(`srt cues: ${cues}`);
+  }
+  if (!existsSync(chapters)) fail('output/capitulos.txt is missing.');
+  else if (roteiro.chapters.length !== readFileSync(chapters, 'utf8').trim().split('\n').length) {
+    fail('capitulos.txt does not list every chapter.');
+  }
+}
+
+for (const problem of problems) console.error(`FAIL ${problem}`);
+if (problems.length) { console.error(`check-video: ${problems.length} problem(s).`); process.exit(1); }
+console.log(`check-video: OK (${mobile ? 'mobile' : 'desktop'} ${previa ? 'preview' : 'final'} · ${roteiro.duration} s · ${probe.chapters.length} chapters).`);

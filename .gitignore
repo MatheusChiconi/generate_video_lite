@@ -1,0 +1,10 @@
+# Projeto local usado para testar a skill (não faz parte da entrega)
+/demo-promocional/
+
+# Artefatos gerados pelos projetos criados a partir da skill
+node_modules/
+.trabalho/
+output/
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de Vendas · Dados fictícios</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f2efe9; color: #241d28; }
+  header { background: #6e1622; color: #fff; padding: 14px 28px; display: flex; align-items: center; gap: 24px; }
+  header b { font-size: 22px; letter-spacing: -.3px; }
+  nav a { color: #f6d7d9; margin-right: 18px; text-decoration: none; font-size: 16px; }
+  nav a[aria-current] { color: #fff; font-weight: 700; border-bottom: 3px solid #f2b7bb; }
+  main { max-width: 1160px; margin: 22px auto; padding: 0 20px; }
+  h1 { font-size: 26px; margin: 4px 0 2px; }
+  p.dim { color: #6d6270; margin: 2px 0 14px; }
+  section.card { background: #fff; border: 1px solid #d9cfc9; border-radius: 10px; padding: 16px 20px; margin-bottom: 18px; }
+  form.filters { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+  label.field { display: flex; flex-direction: column; font-size: 14px; color: #5a4f5c; gap: 4px; }
+  select, input { font: inherit; padding: 8px 10px; border: 1px solid #b9aab0; border-radius: 6px; background: #fff; min-width: 170px; }
+  button.btn { font: inherit; padding: 9px 18px; border-radius: 6px; border: 1px solid #93293a; background: #fff; color: #7c1f30; font-weight: 700; cursor: pointer; }
+  button.btn.primary { background: #8c2136; color: #fff; }
+  #stats { display: flex; gap: 16px; }
+  #stats .stat { flex: 1; background: #faf6f1; border: 1px solid #e0d6cf; border-radius: 8px; padding: 12px 16px; }
+  #stats .stat small { display: block; color: #6d6270; font-size: 13px; margin-bottom: 4px; }
+  #stats .stat b { font-size: 24px; }
+  #stats .stat b.valor-destaque { font-weight: 800; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e7ded8; font-size: 15px; }
+  th { color: #5a4f5c; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td input { width: 120px; text-align: right; }
+  td input.pendente { background: #fff6cf; border-color: #d8b73c; }
+  td input.gravada { background: #eef8ef; border-color: #7fae87; }
+  #mensagem { min-height: 24px; font-size: 15px; margin: 10px 2px 0; }
+  #mensagem.pendente { color: #8a6d12; font-weight: 600; }
+  #mensagem.sucesso { color: #1d5c35; font-weight: 700; }
+  footer { text-align: center; color: #8b8085; font-size: 13px; padding: 10px; }
+  /* Phone profile: the same lesson works on a 432x768 touch viewport. */
+  @media (max-width: 600px) {
+    main { margin: 14px auto; }
+    h1 { font-size: 21px; }
+    #stats { flex-direction: column; }
+    .tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    th, td { font-size: 14px; white-space: nowrap; }
+    button.btn { padding: 12px 22px; font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <b>Painel de Vendas</b>
+  <nav class="main-nav" aria-label="Menu principal">
+    <a href="#" aria-current="page">Visão geral</a>
+    <a href="#">Metas</a>
+  </nav>
+</header>
+<main>
+  <h1>Metas do mês</h1>
+  <p class="dim">Ambiente de demonstração com dados fictícios.</p>
+
+  <section class="card">
+    <form class="filters" onsubmit="return false;">
+      <label class="field">Equipe
+        <select id="equipe" name="equipe">
+          <option>Todas as equipes</option>
+          <option>Norte</option>
+          <option>Sul</option>
+        </select>
+      </label>
+      <button type="button" id="aplicar" class="btn primary">Aplicar</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div id="stats">
+      <div class="stat"><small>Faturamento</small><b class="valor-destaque" id="stat-valor">R$ 21.115,00</b></div>
+      <div class="stat"><small>Peso vendido</small><b class="valor-destaque" id="stat-peso">1.277,00 kg</b></div>
+      <div class="stat"><small>Vendedores listados</small><b id="stat-vendedores">4</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="tablewrap">
+    <table id="grade">
+      <thead><tr><th>Vendedor</th><th class="num">Meta de faturamento</th><th class="num">Faturamento</th><th class="num">Peso</th><th class="num">Mix</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    </div>
+    <p id="mensagem" role="status"></p>
+    <button type="button" id="salvar" class="btn">Salvar metas</button>
+  </section>
+</main>
+<footer>Dados fictícios para uso em treinamento · v1.0.0</footer>
+
+<script>
+  // All numbers in this page are fictional. The tiny state machine below only
+  // exists so the capture run can show real before/after states on screen.
+  var DADOS = {
+    'Todas as equipes': { valor: 'R$ 21.115,00', peso: '1.277,00 kg', vendedores: 4 },
+    'Norte': { valor: 'R$ 9.430,00', peso: '525,00 kg', vendedores: 2 },
+    'Sul': { valor: 'R$ 11.685,00', peso: '752,00 kg', vendedores: 2 }
+  };
+  var VENDEDORES = [
+    { nome: 'Ana Ribeiro', equipe: 'Norte', meta: 4200, valor: 'R$ 5.310,00', peso: '280,00 kg', mix: 10 },
+    { nome: 'Bruno Costa', equipe: 'Norte', meta: 3600, valor: 'R$ 4.120,00', peso: '245,00 kg', mix: 8 },
+    { nome: 'Carla Dias', equipe: 'Sul', meta: 4400, valor: 'R$ 6.205,00', peso: '402,00 kg', mix: 12 },
+    { nome: 'Diego Alves', equipe: 'Sul', meta: 3900, valor: 'R$ 5.480,00', peso: '350,00 kg', mix: 9 }
+  ];
+
+  function render() {
+    var equipe = document.getElementById('equipe').value;
+    var corpo = document.querySelector('#grade tbody');
+    corpo.innerHTML = '';
+    VENDEDORES.filter(function (v) { return equipe === 'Todas as equipes' || v.equipe === equipe; })
+      .forEach(function (v) {
+        var tr = document.createElement('tr');
+        tr.dataset.vendedor = v.nome;
+        var celulas = [
+          '<td><strong>' + v.nome + '</strong><br><small class="dim">' + v.equipe + '</small></td>',
+          '<td class="num"><input data-campo="meta_valor" data-vendedor="' + v.nome +
+            '" aria-label="' + v.nome + ' · Meta de faturamento" value="' + v.meta.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) + '"></td>',
+          '<td class="num valor-destaque">' + v.valor + '</td>',
+          '<td class="num valor-destaque">' + v.peso + '</td>',
+          '<td class="num">' + v.mix + '</td>'
+        ];
+        tr.innerHTML = celulas.join('');
+        corpo.appendChild(tr);
+      });
+    var totais = DADOS[equipe];
+    document.getElementById('stat-valor').textContent = totais.valor;
+    document.getElementById('stat-peso').textContent = totais.peso;
+    document.getElementById('stat-vendedores').textContent = totais.vendedores;
+  }
+
+  document.getElementById('aplicar').addEventListener('click', render);
+  document.getElementById('equipe').addEventListener('change', function () {
+    document.getElementById('mensagem').className = '';
+    document.getElementById('mensagem').textContent = 'Clique em Aplicar para atualizar.';
+  });
+  document.getElementById('grade').addEventListener('input', function (evento) {
+    if (!evento.target.dataset.campo) return;
+    evento.target.classList.add('pendente');
+    var mensagem = document.getElementById('mensagem');
+    mensagem.className = 'pendente';
+    mensagem.textContent = 'Alterações pendentes · revise a linha certa e clique em Salvar metas.';
+  });
+  document.getElementById('salvar').addEventListener('click', function () {
+    var pendentes = document.querySelectorAll('#grade input.pendente');
+    if (!pendentes.length) {
+      document.getElementById('mensagem').className = '';
+      document.getElementById('mensagem').textContent = 'Nada pendente para salvar.';
+      return;
+    }
+    pendentes.forEach(function (input) {
+      input.classList.remove('pendente');
+      input.classList.add('gravada');
+      var linha = VENDEDORES.find(function (v) { return v.nome === input.dataset.vendedor; });
+      linha.meta = Number(input.value.replace(/\./g, '').replace(',', '.'));
+    });
+    var mensagem = document.getElementById('mensagem');
+    mensagem.className = 'sucesso';
+    mensagem.textContent = 'Metas salvas com sucesso · ' + pendentes.length + ' valor(es) gravado(s).';
+  });
+  render();
+</script>
+</body>
+</html>

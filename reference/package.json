@@ -1,0 +1,40 @@
+{
+  "name": "video-tutorial",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "capturar": "tsx scripts/capture.ts",
+    "capturar:mobile": "tsx scripts/capture.ts --mobile",
+    "capturar:android": "tsx scripts/capture-android.ts",
+    "preparar:tts": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-tts.ps1",
+    "voz": ".trabalho\\tts-venv\\Scripts\\python.exe -B scripts/voice.py all",
+    "voz:mobile": ".trabalho\\tts-venv\\Scripts\\python.exe -B scripts/voice.py all --mobile",
+    "voz:mock": "node scripts/voice-mock.mjs",
+    "voz:mock:mobile": "node scripts/voice-mock.mjs --mobile",
+    "previa": "tsx scripts/render.ts --previa",
+    "previa:mobile": "tsx scripts/render.ts --mobile --previa",
+    "renderizar": "tsx scripts/render.ts",
+    "renderizar:mobile": "tsx scripts/render.ts --mobile",
+    "studio": "remotion studio src/index.tsx",
+    "testar": "node tests/selftest.mjs",
+    "testar:mobile": "node tests/selftest.mjs --mobile",
+    "checar:android": "node tests/check-adb.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "^4.0.546",
+    "@remotion/cli": "^4.0.546",
+    "@remotion/renderer": "^4.0.546",
+    "playwright": "^1.65.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.546",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "5.9"
+  }
+}

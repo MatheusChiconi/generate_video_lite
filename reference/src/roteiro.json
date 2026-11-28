@@ -1,0 +1,38 @@
+{
+  "duration": 82,
+  "referenceSeed": 45,
+  "reference": "Abra o painel, escolha a equipe na lista, clique em Aplicar, digite a meta na tabela e salve as alterações.",
+  "chapters": [
+    { "at": 0, "title": "Introdução" },
+    { "at": 14, "title": "Filtro por equipe" },
+    { "at": 25, "title": "Totais da equipe" },
+    { "at": 35, "title": "Editar a meta" },
+    { "at": 50, "title": "Revisão e salvamento" },
+    { "at": 71, "title": "Encerramento" }
+  ],
+  "speech": [
+    { "id": "intro", "start": 0.30, "limit": 14.00, "text": "Bem-vindo ao painel de vendas com dados fictícios. Nesta aula, vamos filtrar uma equipe, atualizar a meta de um vendedor e salvar as alterações." },
+    { "id": "equipe", "start": 14.30, "limit": 20.10, "text": "Na lista de equipe, escolha Norte." },
+    { "id": "aplicar", "start": 21.30, "limit": 24.60, "text": "Depois, clique em Aplicar." },
+    { "id": "totais", "start": 25.30, "limit": 34.10, "text": "Os totais mudam para a equipe escolhida. Confira o faturamento e o peso do período." },
+    { "id": "linha", "start": 35.30, "limit": 40.60, "text": "Na tabela, localize a linha da vendedora Ana Ribeiro." },
+    { "id": "meta", "start": 41.30, "limit": 49.60, "text": "Clique na meta de faturamento dela e digite oito mil e quatrocentos.",
+      "pauses": [{ "at": 45.60, "marker": "e digite" }] },
+    { "id": "pendente", "start": 50.30, "limit": 60.10, "text": "O painel avisa que a alteração está pendente. Revise o valor na linha certa antes de salvar." },
+    { "id": "salvar", "start": 61.30, "limit": 64.60, "text": "Clique em Salvar metas." },
+    { "id": "gravado", "start": 65.30, "limit": 70.60, "text": "Depois de salvar, confira o valor gravado na tabela." },
+    { "id": "final", "start": 71.30, "limit": 81.10, "text": "Resumindo: filtre a equipe, edite a meta, revise e salve. Use sempre dados fictícios nas demonstrações." }
+  ],
+  "cuts": [
+    [0, "menu", "Introdução"],
+    [14, "equipe", "Filtro por equipe"],
+    [21, "aplicar", "Filtro por equipe"],
+    [25, "totais", "Totais da equipe"],
+    [35, "linha", "Editar a meta"],
+    [41, "meta", "Editar a meta"],
+    [50, "pendente", "Revisão e salvamento"],
+    [61, "salvar", "Revisão e salvamento"],
+    [65, "gravado", "Revisão e salvamento"],
+    [71, "final", "Encerramento"]
+  ]
+}
