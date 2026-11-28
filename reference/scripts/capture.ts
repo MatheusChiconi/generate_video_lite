@@ -5,6 +5,7 @@
 // Usage:
 //   npm run capturar                 -> captures the bundled demo site
 //   npm run capturar -- --app URL    -> captures YOUR app (must be already running)
+//   npm run capturar -- --serve DIR  -> serves a static folder and captures it
 //
 // The browser viewport is 1440x810 (16:9) with deviceScaleFactor 1.5, so every
 // PNG is 2160x1215 — exactly 16:9 — and fills the 1920x1080 video frame with
@@ -19,7 +20,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import { resolve } from 'node:path';
+import { extname, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium, type Locator, type Page } from 'playwright';
 import type { Capture, Rect } from '../src/types';
@@ -38,6 +39,10 @@ const fast = process.env.TUTORIAL_FAST === '1';
 const appUrl = (() => {
   const index = process.argv.indexOf('--app');
   return index > 0 ? process.argv[index + 1] : null;
+})();
+const serveDir = (() => {
+  const index = process.argv.indexOf('--serve');
+  return index > 0 ? resolve(process.argv[index + 1]) : null;
 })();
 
 // ---------- tiny helpers ----------------------------------------------------
@@ -67,6 +72,15 @@ async function savedImage() {
 async function reveal(target: Locator) {
   await target.waitFor({ state: 'visible' });
   await target.evaluate((node) => {
+    // Fixed elements (modals, bottom sheets…) must not scroll the page when
+    // revealed; scrolling them changes the screenshot behind the overlay.
+    let element: Element | null = node;
+    let isFixed = false;
+    while (element && element !== document.body) {
+      if (getComputedStyle(element).position === 'fixed') { isFixed = true; break; }
+      element = element.parentElement;
+    }
+    if (isFixed) return;
     const rect = node.getBoundingClientRect();
     if (rect.top < 12 || rect.bottom > innerHeight - 32 || rect.left < 10 || rect.right > innerWidth - 10) {
       node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -165,7 +179,7 @@ async function select(id: string, target: Locator, name: string, visibleOptions?
   record.options = visibleOptions ?? actual.slice(first, first + 5);
   record.selected = record.options.indexOf(name);
   assert(record.selected >= 0, id);
-  await target.click();
+  await engage(target);
   await target.selectOption({ label: name });
   await page.keyboard.press('Escape');
   assert.equal(await target.locator('option:checked').textContent(), name);
@@ -202,12 +216,19 @@ async function demoWorkflow(base: string) {
 
 async function serveDemo() {
   const port = await freePort();
-  const root = resolve('public', 'demo-site');
+  const root = serveDir ?? resolve('public', 'demo-site');
+  const types: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+    '.woff': 'font/woff', '.woff2': 'font/woff2', '.ico': 'image/x-icon',
+  };
   const server: Server = createServer(async (req, res) => {
     try {
       const file = resolve(root, req.url === '/' ? 'index.html' : '.' + (req.url ?? '/').split('?')[0]);
       assert(file.startsWith(root), 'Path outside demo folder');
-      res.setHeader('content-type', 'text/html; charset=utf-8');
+      res.setHeader('content-type', types[extname(file).toLowerCase()] ?? 'application/octet-stream');
       res.end(await readFile(file));
     } catch {
       res.statusCode = 404;
@@ -219,6 +240,9 @@ async function serveDemo() {
 }
 
 async function main() {
+  if (serveDir && !existsSync(serveDir)) {
+    throw new Error(`--serve aponta para uma pasta que não existe: ${serveDir}`);
+  }
   const demo = appUrl ? null : await serveDemo();
   const base = appUrl ?? demo!.base;
   const browser = await chromium.launch({ channel: 'chrome', args: ['--lang=pt-BR'] });
