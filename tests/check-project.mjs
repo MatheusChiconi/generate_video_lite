@@ -20,6 +20,13 @@ const fail = (message) => problems.push(message);
 const roteiro = JSON.parse(readFileSync(roteiroPath, 'utf8'));
 const page = roteiro.frame ?? { width: 1920, height: 1080, pageWidth: 1440, pageHeight: 810 };
 
+// Lê só o IHDR de um PNG para conferir a proporção da captura.
+function pngSize(file) {
+  const buffer = readFileSync(file);
+  if (buffer.length < 24 || buffer.toString('hex', 0, 8) !== '89504e470d0a1a0a') return null;
+  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+}
+
 // --- roteiro.json ------------------------------------------------------------
 if (!Number.isInteger(roteiro.duration) || roteiro.duration <= 0) fail('duration must be a positive integer (seconds).');
 if (roteiro.frame && (roteiro.frame.width % 2 || roteiro.frame.height % 2)) {
@@ -30,6 +37,9 @@ roteiro.chapters.forEach((chapter, index) => {
   if (typeof chapter.at !== 'number' || typeof chapter.title !== 'string' || !chapter.title.trim()) fail(`chapters[${index}] is malformed.`);
   if (index && chapter.at <= roteiro.chapters[index - 1].at) fail(`chapters[${index}].at must be greater than the previous chapter.`);
   if (chapter.at < 0 || chapter.at >= roteiro.duration) fail(`chapters[${index}].at is outside the video.`);
+  if (Array.isArray(roteiro.cuts) && !roteiro.cuts.some((cut) => cut[0] === chapter.at)) {
+    console.log(`note: chapters[${index}] "${chapter.title}" does not start at a cut (allowed, but a cut is cleaner).`);
+  }
 });
 if (!Array.isArray(roteiro.speech) || !roteiro.speech.length) fail('speech must be a non-empty list.');
 const speechIds = new Set();
@@ -75,6 +85,18 @@ roteiro.cuts.forEach(([at, id, section], index) => {
 });
 if (roteiro.cuts[0]?.[0] !== 0) fail('the first cut must be at 0.');
 
+// --- effects (opcional) ------------------------------------------------------
+if (roteiro.effects !== undefined) {
+  if (!roteiro.effects || typeof roteiro.effects !== 'object' || Array.isArray(roteiro.effects)) {
+    fail('effects must be an object mapping capture ids to a fraction between 0 and 1.');
+  } else {
+    for (const [id, value] of Object.entries(roteiro.effects)) {
+      if (!cutIds.has(id)) fail(`effects.${id}: no cut uses this capture id.`);
+      if (typeof value !== 'number' || !(value >= 0 && value <= 1)) fail(`effects.${id}: must be a number between 0 and 1.`);
+    }
+  }
+}
+
 // --- captures.json -----------------------------------------------------------
 if (!planOnly && existsSync(capturesPath)) {
   const captures = JSON.parse(readFileSync(capturesPath, 'utf8'));
@@ -94,6 +116,18 @@ if (!planOnly && existsSync(capturesPath)) {
     }
     const imagePath = resolve(root, 'public', capture.before ?? '');
     if (capture.before && !existsSync(imagePath)) fail(`capture "${id}": PNG missing at public/${capture.before}.`);
+    for (const key of ['before', 'after']) {
+      const value = capture[key];
+      if (!value) continue;
+      const file = resolve(root, 'public', value);
+      if (!existsSync(file)) continue;
+      const size = pngSize(file);
+      if (!size) continue;
+      const aspect = size.width / size.height;
+      if (Math.abs(aspect - page.width / page.height) > 0.01) {
+        fail(`capture "${id}" (${key}): PNG ${size.width}x${size.height} does not match the ${page.width}x${page.height} frame aspect.`);
+      }
+    }
   }
   const unused = Object.keys(captures).filter((id) => !cutIds.has(id));
   if (unused.length) console.log(`note: captures not referenced by any cut: ${unused.join(', ')}`);
@@ -102,5 +136,10 @@ if (!planOnly && existsSync(capturesPath)) {
 }
 
 for (const problem of problems) console.error(`FAIL ${problem}`);
-if (problems.length) { console.error(`check-project: ${problems.length} problem(s).`); process.exit(1); }
+if (problems.length) {
+  const needsCapture = problems.some((problem) => /has no capture yet|does not exist yet|PNG missing/.test(problem));
+  console.error(`check-project: ${problems.length} problem(s).`);
+  console.error(`PRÓXIMO: ${needsCapture ? 'capture a interface de novo' : 'corrija o roteiro/capturas'} → ${needsCapture ? `npm run capturar${mobile ? ':mobile' : ''}` : `node tests/check-project.mjs${mobile ? ' --mobile' : ''}`}`);
+  process.exit(1);
+}
 console.log(`check-project: OK (${mobile ? 'mobile' : 'desktop'} · roteiro ${roteiro.duration}s, ${roteiro.speech.length} lines, ${roteiro.cuts.length} cuts${planOnly ? ', plan only' : ''}).`);

@@ -26,8 +26,19 @@ if (!existsSync(video)) {
   process.exit(1);
 }
 
-const probe = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_chapters', '-show_format',
-  '-of', 'json', video], { encoding: 'utf8' }).stdout);
+const probeResult = spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_chapters', '-show_format',
+  '-of', 'json', video], { encoding: 'utf8' });
+if (probeResult.status !== 0) {
+  console.error(`FAIL ffprobe could not read ${video}: ${probeResult.stderr}`);
+  process.exit(1);
+}
+let probe;
+try {
+  probe = JSON.parse(probeResult.stdout);
+} catch {
+  console.error(`FAIL ffprobe returned invalid JSON for ${video}.`);
+  process.exit(1);
+}
 const videoStream = probe.streams.find(({ codec_type }) => codec_type === 'video');
 const audioStream = probe.streams.find(({ codec_type }) => codec_type === 'audio');
 
@@ -76,6 +87,25 @@ if (!previa) {
   }
 }
 
+// Loudness do arquivo final (o mock do preview é silencioso de propósito).
+if (!previa) {
+  const volume = spawnSync('ffmpeg', ['-hide_banner', '-i', video, '-af', 'volumedetect', '-f', 'null', '-'],
+    { encoding: 'utf8' });
+  const text = `${volume.stdout ?? ''}\n${volume.stderr ?? ''}`;
+  const mean = Number(text.match(/mean_volume:\s*(-?[\d.]+) dB/)?.[1]);
+  const max = Number(text.match(/max_volume:\s*(-?[\d.]+) dB/)?.[1]);
+  if (volume.status !== 0) fail('volumedetect pass failed.');
+  else {
+    if (Number.isFinite(mean) && mean < -50) fail(`audio is silent (mean ${mean} dB).`);
+    if (Number.isFinite(max) && max > -0.1) fail(`audio is clipping (max ${max} dB).`);
+    if (Number.isFinite(mean)) console.log(`audio: mean ${mean} dB · max ${max} dB`);
+  }
+}
+
 for (const problem of problems) console.error(`FAIL ${problem}`);
-if (problems.length) { console.error(`check-video: ${problems.length} problem(s).`); process.exit(1); }
+if (problems.length) {
+  console.error(`check-video: ${problems.length} problem(s).`);
+  console.error(`PRÓXIMO: ${previa ? `npm run previa${mobile ? ':mobile' : ''}` : `npm run renderizar${mobile ? ':mobile' : ''}`}`);
+  process.exit(1);
+}
 console.log(`check-video: OK (${mobile ? 'mobile' : 'desktop'} ${previa ? 'preview' : 'final'} · ${roteiro.duration} s · ${probe.chapters.length} chapters).`);

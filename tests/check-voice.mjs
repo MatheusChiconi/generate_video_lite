@@ -20,6 +20,35 @@ const roteiro = JSON.parse(readFileSync(resolve(root, mobile ? 'src/roteiro-mobi
 const voiceDir = resolve(root, 'public', mobile ? 'voz-mobile' : 'voz');
 const timingPath = resolve(voiceDir, 'tempos.json');
 
+// Pico/RMS de um WAV PCM 16-bit (mono, 48 kHz) para detectar take mudo.
+function wavStats(file) {
+  const buffer = readFileSync(file);
+  let offset = 12;
+  let dataOffset = -1;
+  let dataSize = 0;
+  while (offset + 8 <= buffer.length) {
+    const id = buffer.toString('ascii', offset, offset + 4);
+    const size = buffer.readUInt32LE(offset + 4);
+    if (id === 'data') {
+      dataOffset = offset + 8;
+      dataSize = Math.min(size, buffer.length - dataOffset);
+      break;
+    }
+    offset += 8 + size + (size % 2);
+  }
+  if (dataOffset < 0) return null;
+  let peak = 0;
+  let sum = 0;
+  let count = 0;
+  for (let index = dataOffset; index + 1 < dataOffset + dataSize; index += 2) {
+    const sample = buffer.readInt16LE(index);
+    peak = Math.max(peak, Math.abs(sample));
+    sum += sample * sample;
+    count += 1;
+  }
+  return { peak, rms: count ? Math.sqrt(sum / count) : 0, seconds: count / 48000 };
+}
+
 if (!existsSync(timingPath)) {
   console.error(`FAIL ${voiceDir.replace(/\\/g, '/')}/tempos.json does not exist — run the voice step first (npm run ${mobile ? 'voz:mobile or voz:mock:mobile' : 'voz or voz:mock'}).`);
   process.exit(1);
@@ -51,6 +80,10 @@ timing.speech.forEach((cue, index) => {
   }
   const wav = resolve(voiceDir, `${cue.id}.wav`);
   if (!existsSync(wav)) fail(`${tag}: public/voz/${cue.id}.wav is missing.`);
+  else if (timing.voice !== 'mock') {
+    const stats = wavStats(wav);
+    if (!stats || stats.peak < 200) fail(`${tag}: ${cue.id}.wav is silent or unreadable.`);
+  }
 });
 
 const narracao = resolve(voiceDir, 'narracao.wav');
@@ -59,8 +92,16 @@ else {
   // 48 kHz mono 16-bit -> ~96 KB per second; allow the fade/shrink margin.
   const bytes = statSync(narracao).size;
   if (bytes < roteiro.duration * 48000 * 2 * .9) fail(`narracao.wav looks too short (${bytes} bytes for ${roteiro.duration} s).`);
+  if (timing.voice !== 'mock') {
+    const stats = wavStats(narracao);
+    if (!stats || stats.peak < 500) fail('narracao.wav is silent or unreadable.');
+  }
 }
 
 for (const problem of problems) console.error(`FAIL ${problem}`);
-if (problems.length) { console.error(`check-voice: ${problems.length} problem(s).`); process.exit(1); }
+if (problems.length) {
+  console.error(`check-voice: ${problems.length} problem(s).`);
+  console.error(`PRÓXIMO: gere a narração de novo → npm run ${mobile ? 'voz:mobile' : 'voz'} (ou ${mobile ? 'voz:mock:mobile' : 'voz:mock'} para testar)`);
+  process.exit(1);
+}
 console.log(`check-voice: OK (${mobile ? 'mobile' : 'desktop'} · ${timing.speech.length} lines, ${timing.models[0].model} on ${timing.models[0].gpu}).`);
