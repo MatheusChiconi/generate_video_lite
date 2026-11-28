@@ -18,6 +18,11 @@ const video = previa
   : resolve(root, 'output', `tutorial${suffix}.mp4`);
 const roteiro = JSON.parse(readFileSync(resolve(root, mobile ? 'src/roteiro-mobile.json' : 'src/roteiro.json'), 'utf8'));
 const frame = roteiro.frame ?? { width: 1920, height: 1080 };
+const timingPath = resolve(root, 'public', mobile ? 'voz-mobile' : 'voz', 'tempos.json');
+let mockVoice = false;
+if (existsSync(timingPath)) {
+  try { mockVoice = JSON.parse(readFileSync(timingPath, 'utf8')).voice === 'mock'; } catch { mockVoice = false; }
+}
 const problems = [];
 const fail = (message) => problems.push(message);
 
@@ -88,7 +93,9 @@ if (!previa) {
 }
 
 // Loudness do arquivo final (o mock do preview é silencioso de propósito).
-if (!previa) {
+if (!previa && mockVoice) {
+  console.log('audio: narração mock (silêncio proposital) — loudness não auditado.');
+} else if (!previa) {
   const volume = spawnSync('ffmpeg', ['-hide_banner', '-i', video, '-af', 'volumedetect', '-f', 'null', '-'],
     { encoding: 'utf8' });
   const text = `${volume.stdout ?? ''}\n${volume.stderr ?? ''}`;
