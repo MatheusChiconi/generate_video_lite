@@ -51,7 +51,14 @@ const sources = [
   resolve(cwd, 'src/Video.tsx'), resolve(cwd, 'src/video.css'),
   resolve(cwd, 'src/edition.ts'), resolve(cwd, 'src/index.tsx'),
   resolve(cwd, 'src/types.ts'), resolve(cwd, 'src/effects.json'),
+  resolve(cwd, 'src/effects.ts'), resolve(cwd, 'scripts/render.ts'),
 ];
+const captureSources = [
+  paths.roteiro,
+  resolve(cwd, 'scripts/capture.ts'),
+  resolve(cwd, 'scripts/capture-android.ts'),
+];
+const voiceSources = [paths.roteiro, resolve(cwd, 'scripts/voice.py')];
 
 function stop(stage, command, reason, extra = {}) {
   const report = { edition, stage, command, reason, ...extra };
@@ -110,8 +117,8 @@ const missing = !captures || cutIds.filter((id) => !captures[id]).length > 0;
 if (missing) {
   stop('capturar interface', scripts.capture, 'captures.json ausente ou sem todas as capturas do roteiro');
 }
-if (mtime(paths.roteiro) > mtime(paths.captures)) {
-  stop('capturar interface', scripts.capture, 'roteiro mudou depois das capturas');
+if (newer(paths.captures, captureSources)) {
+  stop('capturar interface', scripts.capture, 'roteiro ou scripts/capture.ts mudou depois das capturas');
 }
 const fullCheck = runCheck('tests/check-project.mjs', mobile ? ['--mobile'] : []);
 if (!fullCheck.ok) {
@@ -124,8 +131,8 @@ const timing = readJson(resolve(paths.voice, 'tempos.json'));
 if (!timing) {
   stop('gerar narração', scripts.voice, 'tempos.json não existe');
 }
-if (mtime(paths.roteiro) > mtime(resolve(paths.voice, 'tempos.json'))) {
-  stop('gerar narração', scripts.voice, 'roteiro mudou depois da narração');
+if (newer(resolve(paths.voice, 'tempos.json'), voiceSources)) {
+  stop('gerar narração', scripts.voice, 'roteiro ou scripts/voice.py mudou depois da narração');
 }
 if (!allowMock && timing.voice === 'mock') {
   stop('gerar narração real', scripts.voice, 'narração atual é mock (use --mock para aceitar nos testes)');
