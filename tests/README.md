@@ -15,6 +15,7 @@ portrait frame).
 | `node tests/check-voice.mjs` (+ `--mobile`) | after `npm run voz` / `voz:mobile` / the mock | `tempos.json` matches the plan, lines fit their windows, `narracao.wav` exists |
 | `node tests/check-sync.mjs` (+ `--mobile`) | after the voice step, before/after preview | every commanded action happens after the words; flags after-states visible for less than 1 s and suggests `effects` values |
 | `npm run quadros` (+ `--mobile`) | after capture + voice, before a full preview | renders two stills per shot (action and end) for a fast visual audit, without encoding the video |
+| `node tests/test-roteiro.mjs` | after changing `scripts/roteiro.mjs` | compiles desktop and mobile fixtures and asserts times, cuts, chapters, effects and pauses |
 | `node tests/check-video.mjs --previa` (+ `--mobile`) | after the preview render | the preview MP4 has the right codec, size, fps, duration, chapters and decodes cleanly |
 | `node tests/check-video.mjs` (+ `--mobile`) | after the final render | the final MP4 plus `legendas.srt` and `capitulos.txt` are all valid |
 

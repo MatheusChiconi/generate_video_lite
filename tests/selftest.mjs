@@ -47,6 +47,7 @@ const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}
 
 // --- etapas -------------------------------------------------------------------
 const steps = mobile ? [
+  ['compilador de roteiro', 'node tests/test-roteiro.mjs'],
   ['plano bem formado', 'node tests/check-project.mjs --plan --mobile'],
   ['captura do demo (perfil de telefone)', 'npm run capturar:mobile'],
   ['capturas conferem com o plano', 'node tests/check-project.mjs --mobile'],
@@ -56,6 +57,7 @@ const steps = mobile ? [
   ['preview retrato', 'npm run previa:mobile'],
   ['validação do preview', 'node tests/check-video.mjs --previa --mobile'],
 ] : [
+  ['compilador de roteiro', 'node tests/test-roteiro.mjs'],
   ['plano bem formado', 'node tests/check-project.mjs --plan'],
   ['captura do demo', 'npm run capturar'],
   ['capturas conferem com o plano', 'node tests/check-project.mjs'],
