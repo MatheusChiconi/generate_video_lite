@@ -126,6 +126,7 @@ const roteiro = {
   ...(simple.pointer ? { pointer: simple.pointer } : {}),
   ...(simple.label ? { label: simple.label } : {}),
   ...(simple.theme ? { theme: simple.theme } : {}),
+  ...(simple.captions ? { captions: simple.captions } : {}),
   chapters,
   speech,
   cuts,

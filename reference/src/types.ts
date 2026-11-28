@@ -60,6 +60,7 @@ export type Roteiro = {
   referenceSeed?: number;         // seed used by the TTS reference/take generation
   reference?: string;              // reference sentence (kept for tooling/QA)
   effects?: Record<string, number>; // per-shot action fraction (overrides src/effects.json)
+  captions?: Record<string, 'top' | 'bottom'>; // per-shot caption placement (safe area)
   chapters: Chapter[];            // navigation chapters embedded in the MP4
   speech: Speech[];               // narration: id + window [start, limit] + text
   cuts: [number, string, string][]; // [second, captureId, sectionLabel]

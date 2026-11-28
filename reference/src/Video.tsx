@@ -187,6 +187,10 @@ export function TutorialVideo({ timing, edition }: VideoProps) {
   const previous = shots[index - 1];
   const section = shot.id.endsWith('-nav') ? previous?.section ?? shot.section : shot.section;
   const captions = subtitleCues(timing).find(({ start, end }) => frame / FPS >= start && frame / FPS < end);
+  const captionAtTop = roteiro.captions?.[shot.id] === 'top';
+  const captionStyle = captionAtTop
+    ? { top: compact ? 96 : 84, bottom: 'auto' }
+    : compact ? { bottom: '26px' } : undefined;
   return <AbsoluteFill style={{ background: '#101014' }}>
     <Stage shot={shot} previous={previous} frame={frame} edition={edition} />
     <div className="stage-header" style={compact ? { transform: 'scale(1.35)', transformOrigin: 'top left' } : undefined}>
@@ -200,7 +204,7 @@ export function TutorialVideo({ timing, edition }: VideoProps) {
       } : undefined}>{section}</span>
       <small>Dados fictícios</small>
     </div>
-    <div className="stage-caption" style={compact ? { bottom: '26px' } : undefined}>
+    <div className="stage-caption" style={captionStyle}>
       {captions && <span style={compact ? { fontSize: 40 } : undefined}>{captions.text}</span>}
     </div>
     <Audio src={staticFile(edition === 'mobile' ? 'voz-mobile/narracao.wav' : 'voz/narracao.wav')} />

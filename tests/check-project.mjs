@@ -100,6 +100,16 @@ if (roteiro.theme !== undefined) {
     }
   }
 }
+if (roteiro.captions !== undefined) {
+  if (!roteiro.captions || typeof roteiro.captions !== 'object' || Array.isArray(roteiro.captions)) {
+    fail('captions must be an object mapping capture ids to "top" or "bottom".');
+  } else {
+    for (const [id, position] of Object.entries(roteiro.captions)) {
+      if (!cutIds.has(id)) fail(`captions.${id}: no cut uses this capture id.`);
+      if (position !== 'top' && position !== 'bottom') fail(`captions.${id}: must be "top" or "bottom".`);
+    }
+  }
+}
 if (roteiro.effects !== undefined) {
   if (!roteiro.effects || typeof roteiro.effects !== 'object' || Array.isArray(roteiro.effects)) {
     fail('effects must be an object mapping capture ids to a fraction between 0 and 1.');
