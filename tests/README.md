@@ -23,6 +23,9 @@ Notes for agents:
 * The self-tests use the **mock voice** (silence with correct timings) so
   they need no GPU and no model download. They exercise the exact same
   capture, render and validation code as a real video.
+* `npm run testar` now works in an **isolated copy** at
+  `.trabalho/selftest/<edition>`; it never overwrites the real captures, voice
+  or `output/`. Pass `--keep` to inspect the copy after a successful run.
 * Every check exits with a non-zero status and a `FAIL <reason>` line on the
   first problem, so you can run them from scripts and trust the result.
 * `check-sync` is advisory by default (prints `AVISO`/suggestions and exits 0);
