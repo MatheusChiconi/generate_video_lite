@@ -7,17 +7,20 @@ portrait frame).
 
 | Command | When to run | What it proves |
 | --- | --- | --- |
+| `npm run doctor` | before the first run / after changing the machine | Node, FFmpeg, Chrome, Git, uv, GPU, disk, TTS; `--tts` tests CUDA |
+| `npm run proximo` | any time; follow it until `PRONTO` | prints the single next stage, reason and command (`--json`, `--mock`, `--mobile`) |
+| `npm run pipeline` | to run everything in order | orchestrates capture → voice → sync → preview → final → checks; stops on manual errors |
 | `npm run testar` | on a new machine, before doing anything else | the **whole desktop pipeline** works end to end (capture → mock voice → preview render → validation) |
 | `npm run testar:mobile` | same, for the phone edition | the **whole mobile pipeline** works (phone profile capture → portrait render) |
 | `node tests/check-adb.mjs` | before native Android capture | adb + device + accessibility dump + screenshot, and prints the frame to use |
 | `node tests/check-project.mjs --plan` (+ `--mobile`) | right after writing/editing the roteiro | the lesson plan is well formed: windows do not overlap, pacing is feasible, pauses are valid, chapters and cuts are consistent |
-| `node tests/check-project.mjs` (+ `--mobile`) | after capturing | every cut has a capture with a valid box, kind and PNG inside the declared frame |
+| `node tests/check-project.mjs` (+ `--mobile`) | after capturing | every cut has a capture with a valid box, kind and PNG whose aspect matches the frame |
 | `node tests/check-voice.mjs` (+ `--mobile`) | after `npm run voz` / `voz:mobile` / the mock | `tempos.json` matches the plan, lines fit their windows, `narracao.wav` exists |
 | `node tests/check-sync.mjs` (+ `--mobile`) | after the voice step, before/after preview | every commanded action happens after the words; flags after-states visible for less than 1 s and suggests `effects` values |
 | `npm run quadros` (+ `--mobile`) | after capture + voice, before a full preview | renders two stills per shot (action and end) for a fast visual audit, without encoding the video |
 | `node tests/test-roteiro.mjs` | after changing `scripts/roteiro.mjs` | compiles desktop and mobile fixtures and asserts times, cuts, chapters, effects and pauses |
 | `node tests/check-video.mjs --previa` (+ `--mobile`) | after the preview render | the preview MP4 has the right codec, size, fps, duration, chapters and decodes cleanly |
-| `node tests/check-video.mjs` (+ `--mobile`) | after the final render | the final MP4 plus `legendas.srt` and `capitulos.txt` are all valid |
+| `node tests/check-video.mjs` (+ `--mobile`) | after the final render | the final MP4 plus `legendas.srt` and `capitulos.txt` are valid; loudness/peak are checked (skipped for mock) |
 
 Notes for agents:
 
@@ -37,3 +40,5 @@ Notes for agents:
 * Native Android (`check-adb.mjs`) and iOS paths need real hardware — they
   are NOT part of the automated self-test. Verify them explicitly when the
   device is attached.
+* Prefer `npm run proximo` (or `npm run pipeline`) over running stages out of
+  order; they validate the previous artifact before starting the next one.
