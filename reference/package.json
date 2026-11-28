@@ -4,6 +4,9 @@
   "private": true,
   "type": "commonjs",
   "scripts": {
+    "doctor": "node scripts/doctor.mjs",
+    "proximo": "node scripts/next.mjs",
+    "proximo:mobile": "node scripts/next.mjs --mobile",
     "capturar": "tsx scripts/capture.ts",
     "capturar:mobile": "tsx scripts/capture.ts --mobile",
     "capturar:android": "tsx scripts/capture-android.ts",
