@@ -13,6 +13,8 @@ portrait frame).
 | `node tests/check-project.mjs --plan` (+ `--mobile`) | right after writing/editing the roteiro | the lesson plan is well formed: windows do not overlap, pacing is feasible, pauses are valid, chapters and cuts are consistent |
 | `node tests/check-project.mjs` (+ `--mobile`) | after capturing | every cut has a capture with a valid box, kind and PNG inside the declared frame |
 | `node tests/check-voice.mjs` (+ `--mobile`) | after `npm run voz` / `voz:mobile` / the mock | `tempos.json` matches the plan, lines fit their windows, `narracao.wav` exists |
+| `node tests/check-sync.mjs` (+ `--mobile`) | after the voice step, before/after preview | every commanded action happens after the words; flags after-states visible for less than 1 s and suggests `effects` values |
+| `npm run quadros` (+ `--mobile`) | after capture + voice, before a full preview | renders two stills per shot (action and end) for a fast visual audit, without encoding the video |
 | `node tests/check-video.mjs --previa` (+ `--mobile`) | after the preview render | the preview MP4 has the right codec, size, fps, duration, chapters and decodes cleanly |
 | `node tests/check-video.mjs` (+ `--mobile`) | after the final render | the final MP4 plus `legendas.srt` and `capitulos.txt` are all valid |
 
@@ -23,6 +25,8 @@ Notes for agents:
   capture, render and validation code as a real video.
 * Every check exits with a non-zero status and a `FAIL <reason>` line on the
   first problem, so you can run them from scripts and trust the result.
+* `check-sync` is advisory by default (prints `AVISO`/suggestions and exits 0);
+  add `--strict` to make it a CI gate.
 * `check-project` also enforces the **pacing rule**: a sentence needs at
   least `words × 0.55 s ÷ 1.2` of window. If it fails, either shorten the
   sentence or move `limit`/`start` in the roteiro.

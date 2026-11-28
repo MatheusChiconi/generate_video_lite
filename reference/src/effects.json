@@ -1,0 +1,18 @@
+{
+  "overrides": {
+    "aplicar": 0.45,
+    "salvar": 0.42,
+    "meta": 0.30
+  },
+  "defaults": {
+    "clique": 0.79,
+    "apontar": 0.79,
+    "texto": 0.35,
+    "lista": 0.32,
+    "leitura": 0.30,
+    "rolagem": 0.30
+  },
+  "listCutoffFrames": 55,
+  "listPick": 0.85,
+  "listPickLong": 0.74
+}

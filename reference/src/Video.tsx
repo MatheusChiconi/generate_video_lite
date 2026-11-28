@@ -16,6 +16,7 @@ import { DEFAULT_FRAME, EDITIONS, FPS, subtitleCues } from './edition';
 import type { EditionKind, Shot } from './edition';
 import type { Timing } from './types';
 import type { Capture, Frame, Rect } from './types';
+import { effectFraction, listEndFraction } from './effects';
 import './video.css';
 
 const ease = (t: number, a: number, b: number) => interpolate(t, [a, b], [0, 1], {
@@ -36,13 +37,7 @@ const glide = (frame: number, delay: number, frames: number) =>
 const camera = (frame: number, frames: number) =>
   spring({ frame, fps: FPS, durationInFrames: Math.max(6, frames), config: SPRING_CAMERA });
 
-// Optional per-shot tuning (fraction of the shot when the click/tap lands).
-const EFFECTS: Record<string, number> = {
-  // demo lesson:
-  'aplicar': .45, 'salvar': .42, 'meta': .30,
-  // add entries here when a shot needs the action earlier or later.
-};
-
+// Optional per-shot tuning lives in src/effects.json (and roteiro.effects).
 // Shots whose spotlight should render in "success green" (saved, confirmed…).
 const SUCCESS = new Set(['gravado']);
 
@@ -70,11 +65,11 @@ function Stage({ shot, previous, frame, edition }: StageProps) {
   const navClick = shot.id.endsWith('-nav');
   const isSuccess = SUCCESS.has(shot.id);
   const ink = isSuccess ? '#186142' : '#9e3041';
-  const effect = EFFECTS[shot.id] ?? (isText ? .35 : isList ? .32 : isClick ? .79 : .30);
+  const effect = effectFraction(shot.id, clip.kind, roteiro.effects);
 
   // --- camera (zoom + pan) --------------------------------------------------
   const center = mid(clip.box);
-  const listEnd = duration <= 55 ? .85 : .74;
+  const listEnd = listEndFraction(duration);
   const showChoices = isList && p >= effect && p < listEnd + .025;
   const menuW = clamp(clip.box.width, Math.round(PAGE_W * .14), Math.round(PAGE_W * .28));
   const menuH = 8 + (clip.options?.length ?? 0) * 33;
