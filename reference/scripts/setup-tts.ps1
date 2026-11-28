@@ -56,9 +56,9 @@ $base = 'https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d
 # Default Brazilian female reference voice from the public demo.
 $prompt = 'https://storage.googleapis.com/chatterbox-demo-samples/mtl-v3-single-language-prompts/pt-br/pt_br_f2.wav'
 Get-Asset 't3_pt_br.safetensors' "$ptbr/t3_pt_br.safetensors" '074aaf65255eb9cb960288f7cc72e09d3b5008f6e0b14868c0d4e5b0bd7cbb6c'
-Get-Asset 's3gen_v3.pt' "$ptbr/s3gen_v3.pt" 'f7abce4b196dae2d08d9296cbebc6521b046079577643b42a19a03499d08721'
-Get-Asset 'grapheme_mtl_merged_expanded_v1.json' "$ptbr/grapheme_mtl_merged_expanded_v1.json" '69632f47220a788a52ce261d09d459c5655e9bf25289d89a8d832c46ee07dbf'
-Get-Asset 've.pt' "$base/ve.pt" '4b16d836bc598509860f6fa068165a8bb9e9ac84f05f82dfcf278a5a372879f1'
+Get-Asset 's3gen_v3.pt' "$ptbr/s3gen_v3.pt" 'f7abce4b196dae2d08d9296cbebc6521b046079577643b42a19a03499d08721e'
+Get-Asset 'grapheme_mtl_merged_expanded_v1.json' "$ptbr/grapheme_mtl_merged_expanded_v1.json" '69632f47220a788a52ce2661d096453c5655e9bf25289d89a8d832c46ee07dbf'
+Get-Asset 've.pt' "$base/ve.pt" '4b16d836bc598509860f6fa068165a8bb5e9ac84f05582dfcf278a5a372879f1'
 Get-Asset 'pt_br_f2.wav' $prompt 'b74124fa87356241316d2d55b8f9dfea1da57f08325f63e9198e33f755659482'
 & $python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))'
 Assert-Succeeded

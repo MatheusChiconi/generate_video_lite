@@ -92,7 +92,14 @@ def synthesize(speech, selection, seed, takes):
     """Generate one WAV per speech part on the GPU (Chatterbox, CUDA)."""
     os.environ.setdefault('TQDM_DISABLE', '1')
     os.environ.setdefault('HF_HOME', str(WORK / 'hf-cache'))
-    sys.path.insert(0, str(WORK / 'fonte' / 'chatterbox' / 'src'))
+    # The pinned Hugging Face Space ships the package at <clone>/chatterbox/src;
+    # the standalone repo uses <clone>/src. Accept both layouts.
+    for source in (WORK / 'fonte' / 'chatterbox' / 'chatterbox' / 'src', WORK / 'fonte' / 'chatterbox' / 'src'):
+        if (source / 'chatterbox' / 'tts.py').exists():
+            sys.path.insert(0, str(source))
+            break
+    else:
+        raise RuntimeError('Chatterbox source not found — run scripts/setup-tts.ps1 first.')
     import numpy as np
     import soundfile as sf
     import torch
