@@ -1,5 +1,6 @@
 {
   "duration": 82,
+  "effects": { "aplicar": 0.55, "salvar": 0.56 },
   "referenceSeed": 45,
   "reference": "Abra o painel, escolha a equipe na lista, clique em Aplicar, digite a meta na tabela e salve as alterações.",
   "chapters": [
