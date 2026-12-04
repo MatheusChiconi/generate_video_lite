@@ -51,6 +51,13 @@ export type Theme = {
 };
 
 // The lesson script. Write this FIRST; everything else follows it.
+export type MotionPreset = 'off' | 'subtle' | 'promo';
+export type MotionShotOverride = MotionPreset | 'none';
+export type Motion = MotionPreset | {
+  preset?: MotionPreset;
+  overrides?: Record<string, MotionShotOverride>;
+};
+
 export type Roteiro = {
   duration: number;               // total seconds of the video
   frame?: Frame;                  // default: 1920x1080 over a 1440x810 page
@@ -61,6 +68,7 @@ export type Roteiro = {
   reference?: string;              // reference sentence (kept for tooling/QA)
   effects?: Record<string, number>; // per-shot action fraction (overrides src/effects.json)
   captions?: Record<string, 'top' | 'bottom'>; // per-shot caption placement (safe area)
+  motion?: Motion;                  // optional graphics, absent in a compiled lesson means off
   chapters: Chapter[];            // navigation chapters embedded in the MP4
   speech: Speech[];               // narration: id + window [start, limit] + text
   cuts: [number, string, string][]; // [second, captureId, sectionLabel]

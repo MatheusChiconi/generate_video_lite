@@ -290,6 +290,43 @@ Tuning:
 Optional polished intros/outros: `@remotion/lottie` is deterministic; avoid
 motion/framer-motion, anime.js, three.js, manim, etc.
 
+### Motion graphics
+
+The optional layer draws a short marker outside the spotlight before an action
+and underlines the existing chip when the displayed section changes. It skips a
+cue when the full window cannot avoid the UI, pointer, popup or subtitles.
+
+| Preset | Behavior at 30 fps |
+| --- | --- |
+| `subtle` | 7-frame fades. The simple compiler emits this preset when `motion` is absent. |
+| `promo` | 11-frame cues with a longer marker drawn in one pass. |
+| `off` | Disables the layer. A compiled roteiro without `motion` resolves to `off`. |
+
+Both simple and compiled roteiros accept a preset string or an object with
+`preset` and `overrides`. An object without `preset` uses `subtle`. An override
+uses an exact capture ID from the lesson and can be `subtle`, `promo`, `off` or
+`none`. Global `off` wins even if an override requests motion.
+
+```json
+{
+  "label": "Meu App",
+  "motion": {
+    "preset": "subtle",
+    "overrides": { "salvar": "none" }
+  },
+  "beats": [
+    { "capture": "salvar", "section": "Editar", "text": "Clique em Salvar." }
+  ]
+}
+```
+
+1. Run `npm run roteiro` (`npm run roteiro:mobile` for portrait).
+2. Set `"motion": "off"` in the simple roteiro to disable the whole lesson.
+3. Set `"motion": { "overrides": { "salvar": "none" } }` to skip one cut.
+
+Use `PRÓXIMO:` from the compiler or plan check to fix an invalid preset or a
+stale shot ID. Use `npm run previa` to review the cues before delivery.
+
 ## Validators
 
 | File | Checks |

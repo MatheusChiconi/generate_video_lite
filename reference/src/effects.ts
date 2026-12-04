@@ -20,6 +20,11 @@ export const effectFraction = (
 export const listEndFraction = (durationInFrames: number) =>
   durationInFrames <= config.listCutoffFrames ? config.listPick : config.listPickLong;
 
+export const shotProgress = (local: number, duration: number) => local / Math.max(1, duration - 1);
+export const listHasClosed = (progress: number, listEnd: number) => progress >= listEnd + .025;
+export const textEndFraction = (effect: number) => Math.max(effect + .11, .76);
+export const clickHasSwapped = (progress: number, effect: number) => progress > effect + .12;
+
 /** Instante real da ação: a escolha da lista acontece no fim do popup. */
 export const actionFraction = (
   id: string,

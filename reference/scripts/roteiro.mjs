@@ -22,6 +22,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { validateMotion } from '../src/motion-schema.mjs';
 
 const args = process.argv.slice(2);
 const mobile = args.includes('--mobile');
@@ -118,6 +119,8 @@ beats.forEach((beat, index) => {
 });
 
 const duration = Math.ceil(cursor + 0.6);
+const motionProblems = validateMotion(simple.motion, ids);
+if (motionProblems.length) fail(motionProblems.join('\nFAIL '));
 const roteiro = {
   duration,
   ...(simple.referenceSeed !== undefined ? { referenceSeed: simple.referenceSeed } : {}),
@@ -127,6 +130,7 @@ const roteiro = {
   ...(simple.label ? { label: simple.label } : {}),
   ...(simple.theme ? { theme: simple.theme } : {}),
   ...(simple.captions ? { captions: simple.captions } : {}),
+  motion: simple.motion ?? 'subtle',
   chapters,
   speech,
   cuts,

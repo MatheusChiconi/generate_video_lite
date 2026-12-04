@@ -8,6 +8,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { validateMotion } from '../src/motion-schema.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const mobile = process.argv.includes('--mobile');
@@ -84,6 +85,7 @@ roteiro.cuts.forEach(([at, id, section], index) => {
   if (at < 0 || at >= roteiro.duration) fail(`cuts[${index}].at is outside the video.`);
 });
 if (roteiro.cuts[0]?.[0] !== 0) fail('the first cut must be at 0.');
+for (const problem of validateMotion(roteiro.motion, cutIds)) fail(problem);
 
 // --- label/theme (opcional) --------------------------------------------------
 if (roteiro.label !== undefined && (typeof roteiro.label !== 'string' || !roteiro.label.trim())) {

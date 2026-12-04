@@ -204,6 +204,13 @@ can be overridden per shot by `roteiro.effects`. `success` shots can be added to
 `SUCCESS` in `Video.tsx`. Do not replace Remotion springs with time-based
 animation engines (rendering is frame-by-frame and out of order).
 
+`npm run roteiro` gives new lessons `motion: "subtle"`. A compiled roteiro
+without `motion` keeps motion graphics off. Choose `"motion": "promo"` for
+a longer cue, `"motion": "off"` for the whole lesson, or
+`"motion": { "overrides": { "salvar": "none" } }` for a single cut. Use the
+exact capture ID. The stage omits cues that would cover the app or a caption.
+See `reference/AGENT.md` for the preset table and a complete example.
+
 ## 6. Review and deliver
 
 1. `npm run quadros` → inspect `.trabalho/quadros-*/` (action + end of each shot).

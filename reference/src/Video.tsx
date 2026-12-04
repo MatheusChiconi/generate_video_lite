@@ -10,122 +10,36 @@
 //   * <select> popups are re-drawn as clean overlays;
 //   * subtitles render as a translucent pill at the bottom of the screen.
 
-import React from 'react';
-import { AbsoluteFill, Audio, Easing, Img, interpolate, spring, staticFile, useCurrentFrame } from 'remotion';
+import React, { useMemo } from 'react';
+import { AbsoluteFill, Audio, Img, staticFile, useCurrentFrame } from 'remotion';
 import { DEFAULT_FRAME, EDITIONS, FPS, subtitleCues } from './edition';
 import type { EditionKind, Shot } from './edition';
 import type { Timing } from './types';
-import type { Capture, Frame, Rect } from './types';
-import { effectFraction, listEndFraction } from './effects';
+import type { Capture, Frame } from './types';
+import { displayedSection, stageFrame } from './stage';
+import { planMotion, resolveMotion } from './motion';
+import type { TraceSignal } from './motion';
+import { MotionTrace, SectionUnderline } from './MotionLayer';
 import './video.css';
-
-const ease = (t: number, a: number, b: number) => interpolate(t, [a, b], [0, 1], {
-  extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.inOut(Easing.cubic),
-});
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const mid = (box: Rect) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-
-// Deterministic spring physics (the "fluid" motion layer). Never use
-// time-based tween engines inside Remotion — they break frame rendering.
-//   GLIDE  — pointer/camera arrival with a natural settle (slight overshoot);
-//   CAMERA — zoom/spotlight: critically damped, no overshoot at all.
-const SPRING_GLIDE = { damping: 26, mass: 1, stiffness: 120, overshootClamping: false };
-const SPRING_CAMERA = { damping: 200, mass: 1, stiffness: 100, overshootClamping: true };
-const glide = (frame: number, delay: number, frames: number) =>
-  spring({ frame, fps: FPS, delay, durationInFrames: Math.max(4, frames), config: SPRING_GLIDE });
-const camera = (frame: number, frames: number) =>
-  spring({ frame, fps: FPS, durationInFrames: Math.max(6, frames), config: SPRING_CAMERA });
 
 // Optional per-shot tuning lives in src/effects.json (and roteiro.effects).
 // Shots whose spotlight should render in "success green" (saved, confirmed…).
 const SUCCESS = new Set(['gravado']);
 
-type StageProps = { shot: Shot; previous?: Shot; frame: number; edition: EditionKind };
+type StageProps = { shot: Shot; previous?: Shot; frame: number; edition: EditionKind; trace?: TraceSignal };
 
-function Stage({ shot, previous, frame, edition }: StageProps) {
-  const { roteiro, shots, captures } = EDITIONS[edition];
+function Stage({ shot, previous, frame, edition, trace }: StageProps) {
+  const { roteiro, captures } = EDITIONS[edition];
   const page: Frame = roteiro.frame ?? DEFAULT_FRAME;
   const touch = roteiro.pointer === 'touch';
-  const AREA_W = page.width, AREA_H = page.height;      // video frame
-  const PAGE_W = page.pageWidth, PAGE_H = page.pageHeight;
-  const SCALE = AREA_W / PAGE_W;                        // page px -> frame px
-
+  const { width: AREA_W, height: AREA_H } = page;
   const clip: Capture = captures[shot.id];
-  const prev = previous && captures[previous.id];
-  const local = frame - shot.first;
-  const duration = shot.last - shot.first;
-  const p = local / Math.max(1, duration - 1);
-
-  const isList = clip.kind === 'lista';
-  const isText = clip.kind === 'texto';
-  const isScroll = clip.kind === 'rolagem';
-  const isClick = clip.kind === 'clique' || clip.kind === 'apontar';
-  const isRead = clip.kind === 'leitura';
-  const navClick = shot.id.endsWith('-nav');
   const isSuccess = SUCCESS.has(shot.id);
   const theme = roteiro.theme ?? {};
   const ink = isSuccess ? (theme.success ?? '#186142') : (theme.ink ?? '#9e3041');
-  const effect = effectFraction(shot.id, clip.kind, roteiro.effects);
-
-  // --- camera (zoom + pan) --------------------------------------------------
-  const center = mid(clip.box);
-  const listEnd = listEndFraction(duration);
-  const showChoices = isList && p >= effect && p < listEnd + .025;
-  const menuW = clamp(clip.box.width, Math.round(PAGE_W * .14), Math.round(PAGE_W * (touch ? .62 : .4)));
-  const menuH = 8 + (clip.options?.length ?? 0) * 33;
-  const menuX = clamp(clip.box.x, 4, PAGE_W - menuW - 4);
-  const menuY = clip.box.y + clip.box.height + menuH < PAGE_H - 10
-    ? clip.box.y + clip.box.height + 3 : clip.box.y - menuH - 3;
-  const anchorY = isList ? (center.y + menuY + menuH / 2) / 2 : center.y;
-  // A shot that reads the whole page needs no ring/dim (its edges would show
-  // up as stray lines); it also stays at zoom 1 so the full screen is visible.
-  const fullFrame = clip.box.width >= PAGE_W * .97 && clip.box.height >= PAGE_H * .95;
-  const targetZoom = fullFrame || isScroll || navClick ? 1
-    : clip.box.width > PAGE_W * .83 ? 1.06 : clip.box.width > PAGE_W * .36 ? 1.12 : 1.22;
-  // Camera glides to the target zoom with damped spring physics.
-  const zoom = mix(1, targetZoom, camera(local, Math.min(24, Math.max(6, duration / 2))));
-  const tx = clamp(center.x * SCALE * zoom - AREA_W * .51, 0, AREA_W * (zoom - 1));
-  const ty = clamp(anchorY * SCALE * zoom - AREA_H * .44, 0, AREA_H * (zoom - 1));
-  const project = (x: number, y: number) => ({ x: x * SCALE * zoom - tx, y: y * SCALE * zoom - ty });
-  const focus: Rect = {
-    ...project(clip.box.x, clip.box.y),
-    width: clip.box.width * SCALE * zoom,
-    height: clip.box.height * SCALE * zoom,
-  };
-  const popup = project(menuX, menuY);
-
-  // --- which screenshot is on screen ---------------------------------------
-  const scrollFrame = clip.scrollFrames?.[Math.floor(ease(p, .06, .96) * clip.scrollFrames.length) - 1];
-  const typed = clip.typing ?? [];
-  const typeEnd = Math.max(effect + .11, .76);
-  const typedIndex = Math.floor(clamp((p - effect) / (typeEnd - effect), 0, .99999) * typed.length);
-  const image = isScroll ? scrollFrame ?? clip.before
-    : isList && p >= listEnd + .025 ? clip.after ?? clip.before
-      : isText && p >= typeEnd ? clip.after ?? clip.before
-        : isText && p >= effect ? typed[typedIndex] ?? clip.before
-          : isClick && p > effect + .12 ? clip.after ?? clip.before
-            : clip.before;
-
-  // --- pointer path ---------------------------------------------------------
-  const goal = isList ? project(clip.box.x + clip.box.width - 16, center.y) : project(center.x, center.y);
-  const chosen = project(menuX + 75, menuY + 4 + (clip.selected ?? 0) * 33 + 16);
-  const prior = prev && mid(prev.afterBox ?? prev.box);
-  const start = prior ? project(prior.x, prior.y) : { x: goal.x + 285, y: goal.y + 165 };
-  // The pointer springs in and settles like a real hand instead of easing.
-  const entry = glide(local, Math.max(1, Math.round(duration * .02)),
-    duration * (isClick ? Math.min(effect - .05, .55) : Math.min(effect - .05, .28)));
-  const optionMove = isList
-    ? glide(local, Math.round((effect + .10) * duration),
-        Math.max(4, Math.round((listEnd - .065 - effect - .10) * duration))) : 0;
-  const cursor = {
-    x: mix(mix(clamp(start.x, 18, AREA_W - 30), goal.x, entry), chosen.x, optionMove),
-    y: mix(mix(clamp(start.y, 18, AREA_H - 30), goal.y, entry), chosen.y, optionMove),
-  };
-  const clickAt = isList && p > .57 ? listEnd - .015 : effect;
-  const ripple = (p - clickAt) * duration / 12;
-  const showCursor = !isScroll && !isRead;
-  const spotlight = (fullFrame || isScroll ? 0 : showChoices ? .6 : 1) * camera(local, Math.min(12, Math.max(4, duration / 3)));
+  const scene = stageFrame(shot, clip, previous && captures[previous.id], frame, page, touch, roteiro.effects);
+  const { tx, ty, zoom, focus, spotlight, image, showChoices, popup, menuW, popupScale,
+    optionMove, showCursor, cursor, ripple } = scene;
 
   return <AbsoluteFill className="stage">
     {/* the app screenshot, full screen, no margins */}
@@ -146,9 +60,11 @@ function Stage({ shot, previous, frame, edition }: StageProps) {
       </g>}
     </svg>
 
+    {trace && <MotionTrace signal={trace} focus={focus} frame={frame} width={AREA_W} height={AREA_H} />}
+
     {/* re-drawn <select> popup */}
     {showChoices && <div className="stage-options" style={{
-      top: popup.y, left: popup.x, width: menuW, transform: `scale(${SCALE * zoom})`,
+      top: popup.y, left: popup.x, width: menuW, transform: `scale(${popupScale})`,
       ...(theme.pick ? { '--pick': theme.pick } : {}),
       ...(theme.pickInk ? { '--pick-ink': theme.pickInk } : {}),
     } as React.CSSProperties}>
@@ -177,7 +93,8 @@ function Stage({ shot, previous, frame, edition }: StageProps) {
 type VideoProps = { timing: Timing; edition: EditionKind };
 
 export function TutorialVideo({ timing, edition }: VideoProps) {
-  const { roteiro, shots } = EDITIONS[edition];
+  const data = EDITIONS[edition];
+  const { roteiro, shots } = data;
   const page = roteiro.frame ?? DEFAULT_FRAME;
   const compact = page.width < 1300;   // portrait/phone frames get bigger overlays
   const theme = roteiro.theme ?? {};
@@ -185,14 +102,21 @@ export function TutorialVideo({ timing, edition }: VideoProps) {
   const index = shots.findIndex((shot) => frame >= shot.first && frame < shot.last);
   const shot = shots[Math.max(0, index)];
   const previous = shots[index - 1];
-  const section = shot.id.endsWith('-nav') ? previous?.section ?? shot.section : shot.section;
-  const captions = subtitleCues(timing).find(({ start, end }) => frame / FPS >= start && frame / FPS < end);
+  const section = displayedSection(shot, previous);
+  const cues = useMemo(() => subtitleCues(timing), [timing]);
+  const captions = cues.find(({ start, end }) => frame / FPS >= start && frame / FPS < end);
+  const graphics = useMemo(() => resolveMotion(roteiro.motion) === 'off'
+    ? undefined : planMotion(data, cues), [data, roteiro, cues]);
+  const signals = graphics?.get(shot.id);
+  const trace = signals?.trace;
+  const underline = signals?.underline;
   const captionAtTop = roteiro.captions?.[shot.id] === 'top';
   const captionStyle = captionAtTop
     ? { top: compact ? 96 : 84, bottom: 'auto' }
     : compact ? { bottom: '26px' } : undefined;
   return <AbsoluteFill style={{ background: '#101014' }}>
-    <Stage shot={shot} previous={previous} frame={frame} edition={edition} />
+    <Stage shot={shot} previous={previous} frame={frame} edition={edition}
+      trace={trace && frame >= trace.start && frame < trace.end ? trace : undefined} />
     <div className="stage-header" style={compact ? { transform: 'scale(1.35)', transformOrigin: 'top left' } : undefined}>
       <b style={theme.header || theme.headerInk ? {
         ...(theme.header ? { background: theme.header } : {}),
@@ -201,7 +125,11 @@ export function TutorialVideo({ timing, edition }: VideoProps) {
       <span style={theme.section || theme.sectionInk ? {
         ...(theme.section ? { background: theme.section } : {}),
         ...(theme.sectionInk ? { color: theme.sectionInk } : {}),
-      } : undefined}>{section}</span>
+      } : undefined} className={underline && frame >= underline.start && frame < underline.end ? 'motion-section' : undefined}>
+        {section}
+        {underline && frame >= underline.start && frame < underline.end &&
+          <SectionUnderline signal={underline} frame={frame} />}
+      </span>
       <small>Dados fictícios</small>
     </div>
     <div className="stage-caption" style={captionStyle}>

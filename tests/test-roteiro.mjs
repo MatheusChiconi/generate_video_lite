@@ -64,6 +64,7 @@ try {
   mkdirSync(join(work, 'tests'), { recursive: true });
   mkdirSync(join(work, 'src'), { recursive: true });
   copyFileSync(join(project, 'scripts/roteiro.mjs'), join(work, 'scripts/roteiro.mjs'));
+  copyFileSync(join(project, 'src/motion-schema.mjs'), join(work, 'src/motion-schema.mjs'));
   copyFileSync(checkScript, join(work, 'tests/check-project.mjs'));
 
   writeFileSync(join(work, 'src/roteiro-simples.json'), JSON.stringify(simple(), null, 2));
@@ -74,8 +75,39 @@ try {
 
   const desktop = compile('desktop');
   validate(desktop, 'desktop');
+  assert.equal(desktop.motion, 'subtle');
   const mobile = compile('mobile');
   validate(mobile, 'mobile');
+  assert.equal(mobile.motion, 'subtle');
+
+  const desktopInput = join(work, 'src/roteiro-simples.json');
+  const desktopOutput = join(work, 'src/roteiro.json');
+  const explicit = { overrides: { meta: 'none', home: 'promo' } };
+  writeFileSync(desktopInput, JSON.stringify(simple({ motion: explicit })));
+  assert.deepEqual(compile('desktop').motion, explicit);
+  const before = readFileSync(desktopOutput, 'utf8');
+  writeFileSync(desktopInput, JSON.stringify(simple({ motion: 'off' })));
+  const dryRun = spawnSync(process.execPath, ['scripts/roteiro.mjs', '--dry-run'], { cwd: work, encoding: 'utf8' });
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+  assert.equal(JSON.parse(dryRun.stdout).motion, 'off');
+  assert.equal(readFileSync(desktopOutput, 'utf8'), before);
+
+  for (const motion of [null, [], 'none', { preset: 'none' }, { duration: 10 },
+    { overrides: [] }, { overrides: { meta: null } }, { preset: 'off', overrides: { missing: 'promo' } }]) {
+    writeFileSync(desktopInput, JSON.stringify(simple({ motion })));
+    for (const option of ['--dry-run', '--no-check']) {
+      const result = spawnSync(process.execPath, ['scripts/roteiro.mjs', option], { cwd: work, encoding: 'utf8' });
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(result.stderr, /FAIL motion/);
+      assert.match(result.stderr, /PRÓXIMO:/);
+      assert.equal(result.stdout, '');
+      assert.equal(readFileSync(desktopOutput, 'utf8'), before);
+    }
+  }
+  writeFileSync(desktopOutput, JSON.stringify({ ...desktop, motion: { overrides: { missing: 'none' } } }));
+  const check = spawnSync(process.execPath, ['tests/check-project.mjs', '--plan'], { cwd: work, encoding: 'utf8' });
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /motion\.overrides\["missing"\].*ID de corte/);
 
   console.log(`test-roteiro: OK (desktop ${desktop.duration}s, mobile ${mobile.duration}s, ${desktop.cuts.length} cortes, pausa preservada).`);
 } finally {
