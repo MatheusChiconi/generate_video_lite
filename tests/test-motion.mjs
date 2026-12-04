@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_FRAME, EDITIONS, FPS, subtitleCues } from '../src/edition.ts';
 import { firstFrameAt, planMotion, resolveMotion, signalEnvelope, traceEnvelope, traceWindow } from '../src/motion.ts';
+import { MotionTrace, SectionUnderline } from '../src/MotionLayer.tsx';
 import { displayedSection, stageFrame } from '../src/stage.ts';
 
 assert.equal(resolveMotion(), 'off');
@@ -34,6 +37,7 @@ for (const [edition, data] of Object.entries(EDITIONS)) {
     const plan = planMotion({ ...data, roteiro }, cues);
     const signals = [...plan.values()].flatMap(({ underline, trace }) => [underline, trace].filter(Boolean));
     assert.ok(signals.length);
+    const samples = [];
     for (const [i, signal] of signals.entries()) {
       const previous = signals[i - 1];
       if (previous) {
@@ -47,6 +51,12 @@ for (const [edition, data] of Object.entries(EDITIONS)) {
       assert.equal(signalEnvelope(signal, signal.end - 1).opacity, 0);
     }
     for (const [id, settings] of plan) {
+      if (settings.underline) {
+        const signal = settings.underline;
+        for (let frame = signal.start; frame < signal.end; frame++) {
+          samples.push({ frame, element: () => createElement(SectionUnderline, { signal, frame }) });
+        }
+      }
       if (!settings.trace) continue;
       const index = data.shots.findIndex((candidate) => candidate.id === id);
       const previous = data.shots[index - 1];
@@ -61,8 +71,15 @@ for (const [edition, data] of Object.entries(EDITIONS)) {
         assert.ok(box.x + box.width <= page.width - safe && box.y + box.height <= page.height - safe);
         assert.ok(box.x + box.width <= focus.x || box.x >= focus.x + focus.width ||
           box.y + box.height <= focus.y || box.y >= focus.y + focus.height, `${edition}/${id}/${frame}`);
+        samples.push({ frame, element: () => createElement(MotionTrace, {
+          signal: settings.trace, focus, frame, width: page.width, height: page.height,
+        }) });
       }
     }
+    samples.sort((a, b) => a.frame - b.frame);
+    const ordered = samples.map(({ element }) => renderToStaticMarkup(element()));
+    const reversed = [...samples].reverse().map(({ element }) => renderToStaticMarkup(element()));
+    assert.deepEqual(reversed.reverse(), ordered, 'motion markup is independent of frame order');
 
     const oneActive = { ...roteiro, motion: { preset, overrides: Object.fromEntries(
       data.shots.slice(0, -1).map(({ id }) => [id, 'none']),

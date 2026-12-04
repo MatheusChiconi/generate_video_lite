@@ -55,6 +55,8 @@ assets, browser and dependencies between runs. Run each command with
 2. Update the copy to the candidate and run
    `npm exec -- tsx tests/render-motion.mjs verify desktop`. The script compares
    decoded RGBA pixels for absent/off and checks both active presets with ordered
-   and shuffled frame requests. Set `MOTION_CHROME` to reuse a local Chromium binary.
+   and shuffled frame requests. Set `MOTION_CHROME` to reuse a local Chromium
+   binary or a launcher that uses software rasterization. Use the same browser
+   settings for recording and verification.
 3. Run `node tests/benchmark-motion.mjs desktop` for seven warmed preview trios.
    Results and stills live under `.trabalho/motion-audit/`.
