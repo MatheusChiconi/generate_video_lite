@@ -19,6 +19,7 @@ portrait frame).
 | `node tests/check-sync.mjs` (+ `--mobile`) | after the voice step, before/after preview | every commanded action happens after the words; flags after-states visible for less than 1 s and suggests `effects` values |
 | `npm run quadros` (+ `--mobile`) | after capture + voice, before a full preview | renders two stills per shot (action and end) for a fast visual audit, without encoding the video |
 | `node tests/test-roteiro.mjs` | after changing `scripts/roteiro.mjs` | compiles desktop and mobile fixtures and asserts times, cuts, chapters, effects and pauses |
+| `npm exec -- tsx tests/test-motion.mjs` | after changing motion or stage geometry | checks preset precedence, frame windows, cue spacing and safe bounds in both orientations |
 | `node tests/check-video.mjs --previa` (+ `--mobile`) | after the preview render | the preview MP4 has the right codec, size, fps, duration, chapters and decodes cleanly |
 | `node tests/check-video.mjs` (+ `--mobile`) | after the final render | the final MP4 plus `legendas.srt` and `capitulos.txt` are valid; loudness/peak are checked (skipped for mock) |
 
@@ -42,3 +43,18 @@ Notes for agents:
   device is attached.
 * Prefer `npm run proximo` (or `npm run pipeline`) over running stages out of
   order; they validate the previous artifact before starting the next one.
+
+### Motion regression checks
+
+Run in an isolated copy with the demo captures and mock voice. Keep the same
+assets, browser and dependencies between runs. Run each command with
+`desktop` and `mobile`.
+
+1. On the pre-feature stage, copy in the audit script and run
+   `npm exec -- tsx tests/render-motion.mjs record desktop`.
+2. Update the copy to the candidate and run
+   `npm exec -- tsx tests/render-motion.mjs verify desktop`. The script compares
+   decoded RGBA pixels for absent/off and checks both active presets with ordered
+   and shuffled frame requests. Set `MOTION_CHROME` to reuse a local Chromium binary.
+3. Run `node tests/benchmark-motion.mjs desktop` for seven warmed preview trios.
+   Results and stills live under `.trabalho/motion-audit/`.
