@@ -11,8 +11,11 @@ import { openBrowser, renderMedia, renderStill, selectComposition } from '@remot
 
 const mode = process.argv[2];
 const edition = process.argv[3];
+const baselineRepeats = Number(process.argv[4] ?? 1);
 assert.ok(['record', 'verify', 'compare'].includes(mode) && ['desktop', 'mobile'].includes(edition),
-  'Uso: tsx tests/render-motion.mjs record|verify|compare desktop|mobile');
+  'Uso: tsx tests/render-motion.mjs record|verify|compare desktop|mobile [repetições do baseline]');
+assert.ok(Number.isSafeInteger(baselineRepeats) && baselineRepeats >= 1
+  && (mode === 'record' || baselineRepeats === 1), 'Informe um número positivo de repetições no modo record.');
 const mobile = edition === 'mobile';
 const suffix = mobile ? '-mobile' : '';
 const work = resolve('.trabalho', 'motion-audit', edition);
@@ -81,13 +84,15 @@ async function renderer(name, motion) {
 }
 
 async function compareFrames(render, frames, expected, label) {
+  const matches = (frame, hash) => Array.isArray(expected[frame])
+    ? expected[frame].includes(hash) : hash === expected[frame];
   const actual = await render(frames);
   // Chromium may quantize an antialiased edge differently on a repeated draw.
   // A retry must still match the exact decoded pixels, with no tolerance.
-  let pending = frames.filter((frame) => actual[frame] !== expected[frame]);
+  let pending = frames.filter((frame) => !matches(frame, actual[frame]));
   for (let attempt = 0; attempt < 3 && pending.length; attempt++) {
     const retry = await render(pending);
-    pending = pending.filter((frame) => retry[frame] !== expected[frame]);
+    pending = pending.filter((frame) => !matches(frame, retry[frame]));
   }
   assert.deepEqual(pending, [], `${label}: mismatch in frames ${pending.join(', ')}`);
 }
@@ -147,9 +152,18 @@ async function renderComparison() {
 try {
   const manifest = resolve(work, 'baseline.json');
   if (mode === 'record') {
-    const hashes = await (await renderer('baseline', undefined))(sampleFrames());
+    const samples = sampleFrames();
+    const render = await renderer('baseline', undefined);
+    const variants = new Map(samples.map((frame) => [frame, new Set()]));
+    for (let repeat = 0; repeat < baselineRepeats; repeat++) {
+      const batch = await render(samples);
+      for (const frame of samples) variants.get(frame).add(batch[frame]);
+    }
+    const hashes = Object.fromEntries([...variants].map(([frame, observed]) => [
+      frame, observed.size === 1 ? [...observed][0] : [...observed],
+    ]));
     writeFileSync(manifest, JSON.stringify(hashes, null, 2) + '\n');
-    console.log(`motion stills: recorded ${Object.keys(hashes).length} baseline frames (${edition})`);
+    console.log(`motion stills: recorded ${samples.length} baseline frames × ${baselineRepeats} (${edition})`);
   } else if (mode === 'compare') {
     await renderComparison();
   } else {

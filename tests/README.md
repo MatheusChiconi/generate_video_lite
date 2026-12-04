@@ -58,6 +58,9 @@ assets, browser and dependencies between runs. Run each command with
    and shuffled frame requests. Set `MOTION_CHROME` to reuse a local Chromium
    binary or a launcher that uses software rasterization. Use the same browser
    settings for recording and verification.
+   If Chromium varies at antialiased tile edges, record again on the pre-feature
+   stage with `record mobile 3`. Verification still requires an exact match
+   to a recorded set of decoded pixels.
 3. Run `node tests/benchmark-motion.mjs desktop` for seven warmed preview trios.
    Results and stills live under `.trabalho/motion-audit/`.
 

@@ -27,10 +27,10 @@ function preview(preset) {
   writeFileSync(file, JSON.stringify({ ...roteiro, motion }));
   const start = performance.now();
   const run = spawnSync(npm, ['run', `previa${edition === 'mobile' ? ':mobile' : ''}`], {
-    encoding: 'utf8', shell: process.platform === 'win32',
+    stdio: ['ignore', 'inherit', 'inherit'], shell: process.platform === 'win32',
   });
   const seconds = (performance.now() - start) / 1000;
-  assert.equal(run.status, 0, run.error?.message || run.stdout + run.stderr);
+  assert.equal(run.status, 0, run.error?.message || `preview ${edition}/${preset}: ${run.signal ?? run.status}`);
   const args = ['tests/check-video.mjs', '--previa', ...(suffix ? ['--mobile'] : [])];
   const verify = spawnSync(process.execPath, args, { encoding: 'utf8' });
   assert.equal(verify.status, 0, verify.error?.message || verify.stdout + verify.stderr);
@@ -39,9 +39,11 @@ function preview(preset) {
 }
 
 try {
+  console.log(`motion benchmark: aquecendo os previews de ${edition}`);
   for (const preset of presets) preview(preset);
   const trios = [];
   for (let i = 0; i < count; i++) {
+    console.log(`motion benchmark: trio ${i + 1}/${count} (${edition})`);
     trios.push(Object.fromEntries(presets.map((_, j) => {
       const preset = presets[(i + j) % presets.length];
       return [preset, preview(preset)];
