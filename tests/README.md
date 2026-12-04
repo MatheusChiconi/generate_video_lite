@@ -7,7 +7,7 @@ portrait frame).
 
 | Command | When to run | What it proves |
 | --- | --- | --- |
-| `npm run doctor` | before the first run / after changing the machine | Node, FFmpeg, Chrome, Git, uv, GPU, disk, TTS; `--tts` tests CUDA |
+| `npm run doctor` | before the first run / after changing the machine | Node, FFmpeg, Chrome, Git, uv, GPU, disk, TTS; `--tts` runs audio.cpp and lists devices |
 | `npm run proximo` | any time; follow it until `PRONTO` | prints the single next stage, reason and command (`--json`, `--mock`, `--mobile`) |
 | `npm run pipeline` | to run everything in order | orchestrates capture → voice → sync → preview → final → checks; stops on manual errors |
 | `npm run testar` | on a new machine, before doing anything else | the **whole desktop pipeline** works end to end (capture → mock voice → preview render → validation) |

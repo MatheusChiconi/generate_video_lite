@@ -6,7 +6,7 @@
 // Checks: tempos.json exists and matches roteiro.json line by line; every
 // line ends inside its window and before the next line; pause parts rebuild
 // the sentence; narracao.wav exists and is long enough; a model record is
-// present (real Chatterbox or mock).
+// present (real Higgs TTS 3 or mock).
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';

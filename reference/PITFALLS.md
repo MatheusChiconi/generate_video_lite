@@ -1,19 +1,26 @@
 # Pitfalls and fixes
 
 Known failures, why they happen and the exact fix. New items are marked
-**(v1.1)**. Run `npm run doctor` and `npm run proximo` first; most errors mean
-"the previous stage is stale".
+**(v1.1)** or **(v1.3)**. Run `npm run doctor` and `npm run proximo` first; most
+errors mean "the previous stage is stale".
 
 ## Setup / TTS
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `npm install` warns `install-scripts … esbuild` and exits 1 | newer npm blocks postinstall scripts | `npm install-scripts approve esbuild`, then `npm rebuild esbuild` |
-| `Invalid SHA256 for s3gen_v3.pt / grapheme… / ve.pt` | the constants in `setup-tts.ps1` were truncated/wrong **(fixed v1.1)** | re-run `npm run preparar:tts` on v1.1+. If you must verify manually, use the HF tree API at the pinned revision. |
-| `ModuleNotFoundError: No module named 'chatterbox'` | the pinned HF **Space** stores the package at `<clone>/chatterbox/src` **(fixed v1.1)** | `voice.py` now probes both layouts; if you have an old copy, add `<clone>/chatterbox/src` to `sys.path`. |
-| `OSError … os error 1455` loading the model | Windows commit/paging limit | close memory hogs, kill leftover `python` processes, retry |
-| `.part` file left after a hash failure | download was interrupted | delete it and re-run; v1.1 verifies before moving |
-| TTS is huge (~10 GB) | Torch + weights + uv cache | `npm run status`; `npm run limpar -- --tts` removes venv+weights+cache; keep them to avoid re-downloading |
+| `Invalid size for …q8_0.gguf` | interrupted/partial download | delete `.trabalho/tts/modelo/higgs-audio-v3-tts-4b-q8_0.gguf` and its `.part`, re-run `npm run preparar:tts`; `curl -C -` resumes |
+| `Invalid SHA256 for …` | download corrupted or interrupted | delete the target and `.part`, re-run `npm run preparar:tts` |
+| `audiocpp_cli.exe not found` | runtime zip not extracted | re-run `npm run preparar:tts`; it downloads both the bin and cudart zips |
+| `DLL load failed` / `cudart64_12.dll` missing | cudart zip not extracted or DLLs not next to the exe | re-run `npm run preparar:tts`; it copies every DLL into the exe folder |
+| `--list-devices` shows no CUDA device | driver too old or CUDA 12.4 runtime missing | update the NVIDIA driver; re-run `npm run preparar:tts`; `npm run voz -- --backend cpu` only as a slow fallback |
+| `CUDA out of memory` | another app holds VRAM | close GPU apps/browsers with video; lower `--max-tokens`; the q8_0 GGUF needs ~5.1 GB |
+| audio.cpp exits with `premature EOC` / babbles | seed + reference clip mismatch | change `--seed`, use a cleaner 3–10 s reference, keep its transcript exact |
+| `Windows fatal exception: access violation` loading a `.safetensors` | obsolete v1.2 transformers path | v1.3 no longer uses safetensors/transformers; run `npm run preparar:tts` to switch to the GGUF |
+| `hf` not found during setup | obsolete v1.2/v1.1 venv | v1.3 downloads with `curl.exe`; re-run `npm run preparar:tts` |
+| TTS is huge (~10 GB) | old Torch/transformers venv or v1.2 weights | `npm run status`; `npm run limpar -- --tts` then `npm run preparar:tts`; the GGUF setup is ~6.2 GB |
+| `nvcc` missing / `CUDA_PATH` empty | the skill does **not** need the CUDA Toolkit — only the NVIDIA driver + the vendored CUDA 12.4 runtime | ignore; `npm run preparar:tts` downloads the runtime once and keeps it in `.trabalho/tts/audio.cpp` |
+| setup downloads the audio.cpp runtime again | `.trabalho/tts/audio.cpp/version.txt` missing or the pinned version changed | the setup is idempotent; keep the folder. Delete `.trabalho/tts/audio.cpp` only to force a reinstall |
 | `nvidia-smi` missing but mock works | no GPU / driver | use `npm run voz:mock`; real narration needs CUDA |
 
 ## Lesson plan
@@ -55,7 +62,11 @@ Known failures, why they happen and the exact fix. New items are marked
 | --- | --- | --- |
 | render says "Narration is out of date" | roteiro changed after the voice step | re-run `npm run voz` (or `assemble` if only timings changed) |
 | `narracao.wav looks too short` | aborted mix | re-run `voz`/`assemble` |
-| `check-voice: … is silent` **(v1.1)** | real TTS produced a silent take | regenerate that id with `takes --only <id>`, then `assemble` |
+| `check-voice: … is silent` **(v1.1)** | real TTS produced a silent take | regenerate that id with `takes --only <id>`, then `assemble`; try another `--seed` |
+| `generation produced no audio` (Higgs) | audio.cpp request failed or produced an empty WAV | check the CLI log, change `--seed`, shorten the line; run `npm run doctor -- --tts` |
+| Higgs take much longer than the window | expressive delivery / wrong reference clip | shorten the sentence, enlarge `start/limit`, or use a cleaner 3–10 s reference |
+| cloned voice is unstable or has artifacts | reference has music/noise/multiple speakers, or missing transcript | use one clean speaker, add `<reference>.txt` with the exact transcript |
+| audio.cpp logs `premature EOC` | narrow top-k/top-p or a bad seed | change `--seed`; the defaults are already `top_k 30`, `top_p .8` |
 | `check-sync` says action before the words **(v1.1)** | `effects` too early or effects drift | apply the printed `effects.<id> = …` (or move the cut) |
 | `check-sync` shows a wrong suggestion | `src/effects.json` override is stale vs the stage | centralize overrides in `effects.json` / `roteiro.effects`; v1.1 has no map inside `Video.tsx` |
 | after-state visible <1 s | shot ends right after the action | lengthen the shot or anticipate the action |

@@ -3,12 +3,12 @@
 // estiver faltando; avisos (WARN) não bloqueiam o modo mock.
 //
 //   npm run doctor            -> checagem rápida
-//   npm run doctor -- --tts   -> também importa o torch e testa a CUDA
+//   npm run doctor -- --tts   -> também executa o audiocpp_cli e lista dispositivos
 //   npm run doctor -- --json  -> saída estruturada para agentes
 
-import { existsSync, statfsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statfsSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const json = args.includes('--json');
@@ -21,9 +21,9 @@ function add(status, name, detail, fix) {
   if (status === 'FAIL') result.ok = false;
 }
 
-function run(command, commandArgs = []) {
+function run(command, commandArgs = [], cwd = undefined) {
   const child = spawnSync(command, commandArgs, {
-    encoding: 'utf8', windowsHide: true, timeout: 20000,
+    encoding: 'utf8', windowsHide: true, timeout: 20000, ...(cwd ? { cwd } : {}),
   });
   if (child.error || child.status !== 0) return null;
   return `${child.stdout ?? ''}${child.stderr ?? ''}`.trim();
@@ -54,7 +54,7 @@ const ffprobe = run('ffprobe', ['-version']);
 add(ffprobe ? 'OK' : 'FAIL', 'FFprobe', ffprobe?.split('\n')[0] ?? 'não encontrado',
   ffprobe ? null : 'instale o FFmpeg (inclui ffprobe) e coloque no PATH');
 const git = run('git', ['--version']);
-add(git ? 'OK' : 'WARN', 'Git', git ?? 'não encontrado', git ? null : 'instale o Git (necessário só para o setup do TTS)');
+add(git ? 'OK' : 'WARN', 'Git', git ?? 'não encontrado', git ? null : 'instale o Git para versionar o projeto (o setup do TTS não usa mais)');
 const uv = run('uv', ['--version']);
 add(uv ? 'OK' : 'WARN', 'uv', uv ?? 'não encontrado', uv ? null : 'instale o uv (necessário só para o setup do TTS)');
 
@@ -85,36 +85,51 @@ add(nvidia ? 'OK' : 'WARN', 'GPU NVIDIA', nvidia?.split('\n')[0] ?? 'nvidia-smi 
 try {
   const stats = statfsSync(cwd);
   const freeGb = (stats.bavail * stats.bsize) / 1024 ** 3;
-  add(freeGb >= 12 ? 'OK' : 'WARN', 'Espaço livre', `${freeGb.toFixed(1)} GB`,
-    freeGb >= 12 ? null : 'o setup completo do TTS baixa ~10 GB');
+  add(freeGb >= 10 ? 'OK' : 'WARN', 'Espaço livre', `${freeGb.toFixed(1)} GB`,
+    freeGb >= 10 ? null : 'o GGUF q8_0 (~5,1 GB) + runtime audio.cpp (~1,1 GB) + extração');
 } catch {
   add('WARN', 'Espaço livre', 'não foi possível medir', null);
 }
 
 // --- Ambiente TTS (opcional) -------------------------------------------------
+// audio.cpp + Higgs TTS 3 4B q8_0 GGUF (standalone: tokenizer + codec inside).
 const ttsRoot = resolve(cwd, '.trabalho/tts');
 const python = resolve(cwd, '.trabalho/tts-venv/Scripts/python.exe');
+const cliPointer = resolve(ttsRoot, 'audio.cpp/cli-path.txt');
+const cli = existsSync(cliPointer)
+  ? readFileSync(cliPointer, 'utf8').replace(/^\uFEFF/, '').trim()
+  : null;
 const models = {
-  't3_pt_br.safetensors': 2143990296,
-  's3gen_v3.pt': 1056903694,
-  've.pt': 5698626,
-  'grapheme_mtl_merged_expanded_v1.json': 69989,
-  'pt_br_f2.wav': 863300,
+  'modelo/higgs-audio-v3-tts-4b-q8_0.gguf': 5095359136,
+  'modelo/pt_br_f2.wav': 863300,
 };
 const missing = Object.entries(models).filter(([name, size]) => {
-  const file = resolve(ttsRoot, 'modelo', name);
+  const file = resolve(ttsRoot, name);
   return !existsSync(file) || statSync(file).size !== size;
 }).map(([name]) => name);
+const cliOk = Boolean(cli && existsSync(cli));
 if (!existsSync(python)) {
   add('WARN', 'Venv do TTS', 'ausente', 'rode npm run preparar:tts (ou use voz:mock)');
+} else {
+  add('OK', 'Venv do TTS', 'presente (numpy + soundfile)');
+}
+if (!cliOk) {
+  add('WARN', 'audio.cpp CLI', 'ausente', 'rode npm run preparar:tts');
 } else if (missing.length) {
   add('WARN', 'Modelos do TTS', `faltam/incorretos: ${missing.join(', ')}`, 'rode npm run preparar:tts');
 } else {
-  add('OK', 'Venv + modelos do TTS', 'presentes');
+  add('OK', 'audio.cpp + GGUF q8_0', 'presentes');
   if (checkTts) {
-    const torch = run(python, ['-c', 'import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")']);
-    add(torch?.startsWith('True') ? 'OK' : 'FAIL', 'CUDA no venv', torch ?? 'falha ao importar torch',
-      torch?.startsWith('True') ? null : 'rode npm run preparar:tts e verifique o driver NVIDIA');
+    const py = run(python, ['-c', "import numpy, soundfile; print(numpy.__version__, soundfile.__version__)"]);
+    add(py ? 'OK' : 'FAIL', 'Python do assemble', py ?? 'falha ao importar numpy/soundfile',
+      py ? null : 'rode npm run preparar:tts');
+    const version = run(cli, ['--version'], dirname(cli));
+    add(version ? 'OK' : 'FAIL', 'audio.cpp CLI', version?.split('\n')[0] ?? 'falha ao executar',
+      version ? null : 'rode npm run preparar:tts e confira as DLLs CUDA');
+    const devices = run(cli, ['--list-devices'], dirname(cli));
+    add(devices ? 'OK' : 'WARN', 'Dispositivos audio.cpp',
+      devices?.split('\n').filter(Boolean).slice(0, 2).join(' · ') || 'sem saída',
+      devices ? null : 'verifique o driver NVIDIA e o runtime CUDA 12.4');
   }
 }
 

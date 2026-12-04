@@ -1,65 +1,160 @@
-# Prepares the local TTS environment (run ONCE per machine):
-#   * Python 3.12 venv at .trabalho/tts-venv (via uv)
-#   * PyTorch with CUDA 12.8 wheels
-#   * Chatterbox Multilingual pt-BR source (pinned commit) and model weights,
-#     each verified by SHA256 before use
-#   * the reference voice pt_br_f2.wav (default Brazilian voice)
+# Prepares the local Higgs TTS 3 (4B) Q8_0 GGUF environment (run ONCE per machine):
+#   * Python 3.12 venv at .trabalho/tts-venv (numpy + soundfile only)
+#   * the prebuilt audio.cpp v0.9.7 Windows x64 CUDA 12.4 runtime
+#     (audiocpp_cli.exe + the matching cudart DLLs)
+#   * the standalone q8_0 GGUF from audio-cpp/audio.cpp-gguf (~5.1 GB)
+#   * the pt-BR reference voice and its transcript (default narration voice)
 #
-# Requirements: uv on PATH, git, curl.exe, PowerShell 5+, NVIDIA driver that
-# supports CUDA 12.8. Downloads ~10 GB in total.
+# Requirements: uv on PATH, curl.exe, PowerShell 5+, an NVIDIA driver that can
+# run CUDA 12.4, and ~10 GB free disk. Downloads ~6.2 GB in total.
+#
+# VRAM: the q8_0 GGUF is ~5.1 GB and fits an 8 GB RTX 4060 (community-tested on
+# Windows 11); 16 GB+ is comfortable. Below 8 GB use `npm run voz:mock` or the
+# hosted Boson API. The model keeps the Boson Higgs TTS 3 licence (research /
+# non-commercial + Creator Use Grant); audio.cpp itself is Apache-2.0.
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $work = Join-Path (Get-Location) '.trabalho/tts'
-$source = Join-Path $work 'fonte/chatterbox'
+$bin = Join-Path $work 'audio.cpp'
 $weights = Join-Path $work 'modelo'
+$downloads = Join-Path $work 'downloads'
 $python = '.trabalho/tts-venv/Scripts/python.exe'
 $env:UV_CACHE_DIR = Join-Path (Get-Location) '.trabalho/uv-cache'
-New-Item -ItemType Directory -Force -Path $weights | Out-Null
+
+$audioVersion = '0.9.7'
+$release = "https://github.com/0xShug0/audio.cpp/releases/download/v$audioVersion"
+$binZipName = "audio-v$audioVersion-bin-windows-x64-cuda12.4.zip"
+$cudartZipName = "audio-v$audioVersion-cudart-windows-x64-cuda12.4.zip"
+$binZipSha = '441597172ea58ce1ff8d0b78e30e65dbc71897cb8d2abd6df0bc717e64120cce'
+$cudartZipSha = '4a4118d416c211671709c2237cd0ea3b8be4783f02ad894dff8571fabf4cc99a'
+$ggufName = 'higgs-audio-v3-tts-4b-q8_0.gguf'
+$ggufUrl = 'https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf?download=true'
+$ggufSha = 'cfa5cc01adcd199dfcf1baf0f610aa474cda83418fd1802aa6defa82d956a0e4'
+$ggufSize = 5095359136
 
 function Assert-Succeeded {
     if ($LASTEXITCODE -ne 0) { throw "Setup failed (exit code $LASTEXITCODE)." }
 }
 
+function Assert-Size($Path, [long]$Bytes) {
+    if (-not (Test-Path -LiteralPath $Path)) { throw "Missing $Path - re-run npm run preparar:tts." }
+    $size = (Get-Item -LiteralPath $Path).Length
+    if ($size -ne $Bytes) { throw "Invalid size for $Path ($size != $Bytes) - re-run npm run preparar:tts." }
+}
+
+function Get-File($Path, $Url, $Sha256) {
+    if ((Test-Path -LiteralPath $Path) -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Sha256) { return }
+    $partial = "$Path.part"
+    curl.exe --fail --silent --show-error --location --retry 3 --retry-delay 2 --continue-at - --output $partial $Url
+    if ($LASTEXITCODE -ne 0) { throw "Download failed (exit code $LASTEXITCODE): $Url" }
+    if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $Sha256) {
+        Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+        throw "Invalid SHA256 for $Path."
+    }
+    Move-Item -LiteralPath $partial -Destination $Path -Force
+}
+
+# The v1.2 path installed CUDA PyTorch + transformers (~5 GB). Reclaim it.
+if (Test-Path -LiteralPath $python) {
+    $hasTorch = & $python -c "import importlib.util; print(bool(importlib.util.find_spec('torch')))" 2>$null
+    if ($hasTorch -eq 'True') {
+        Write-Host 'Removendo o venv antigo com PyTorch...'
+        Remove-Item -Recurse -Force '.trabalho/tts-venv'
+    }
+}
 if (-not (Test-Path -LiteralPath $python)) {
     uv venv --python 3.12 .trabalho/tts-venv
     Assert-Succeeded
 }
-uv pip install --python $python --index-url https://download.pytorch.org/whl/cu128 'torch==2.8.0+cu128' 'torchaudio==2.8.0+cu128'
-Assert-Succeeded
-uv pip install --python $python 'numpy==1.26.4' 'resampy==0.4.3' 'librosa==0.10.0' 's3tokenizer==0.3.0' 'transformers==4.46.3' 'diffusers==0.29.0' 'omegaconf==2.3.0' 'resemble-perth==1.0.1' 'conformer==0.3.2' 'safetensors' 'huggingface-hub==0.36.2'
+uv pip install --python $python 'numpy>=1.26,<3' 'soundfile>=0.13.0'
 Assert-Succeeded
 
-if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) {
-    git clone https://huggingface.co/spaces/ResembleAI/Chatterbox-Multilingual-TTS-pt-br $source
-    Assert-Succeeded
+New-Item -ItemType Directory -Force -Path $bin, $weights, $downloads | Out-Null
+
+# Remove artifacts from the v1.1 Chatterbox and v1.2 transformers paths, but
+# keep the reference voice/transcript and a partial GGUF download.
+foreach ($legacy in @('fonte', 'codec')) {
+    $path = Join-Path $work $legacy
+    if (Test-Path -LiteralPath $path) { Remove-Item -Recurse -Force -LiteralPath $path }
 }
-git -C $source checkout --quiet --detach 9e515821e826e207cd617a0fdd0223899ed108ea
-Assert-Succeeded
-
-function Get-Asset($FileName, $Url, $Sha256) {
-    $target = Join-Path $weights $FileName
-    if ((Test-Path -LiteralPath $target) -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -eq $Sha256) { return }
-    $partial = "$target.part"
-    curl.exe --fail --silent --show-error --location --retry 3 --output $partial $Url
-    Assert-Succeeded
-    if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $Sha256) {
-        throw "Invalid SHA256 for $FileName."
+if (Test-Path -LiteralPath $downloads) {
+    Get-ChildItem -LiteralPath $downloads -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path -LiteralPath $weights) {
+    # Remove only known old model artifacts; keep custom reference WAVs/TXTs,
+    # the current GGUF and a resumable .part download.
+    foreach ($name in @(
+        't3_pt_br.safetensors', 's3gen_v3.pt', 've.pt',
+        'grapheme_mtl_merged_expanded_v1.json',
+        'model.safetensors', 'model.safetensors.index.json',
+        'tokenizer.json', 'tokenizer_config.json', 'config.json',
+        'chat_template.jinja', 'README.md', 'LICENSE', '.gitattributes',
+        'modeling_higgs_multimodal_qwen3.py',
+        'configuration_higgs_multimodal_qwen3.py', '.cache'
+    )) {
+        $path = Join-Path $weights $name
+        if (Test-Path -LiteralPath $path) { Remove-Item -Recurse -Force -LiteralPath $path }
     }
-    Move-Item $partial -Destination $target -Force
 }
 
-# Multilingual V3 pt-BR weights (pt-BR language head + S3GEN vocoder).
-$ptbr = 'https://huggingface.co/ResembleAI/Chatterbox-Multilingual-pt-br/resolve/b3952f18bc2eaa72b9bd7c17d2c4653bcad4770d'
-# Base Chatterbox weights (voice encoder).
-$base = 'https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18'
-# Default Brazilian female reference voice from the public demo.
+# audio.cpp v0.9.7: the binary plus the matching CUDA 12.4 runtime. The runtime
+# is installed once; re-running the setup skips the 1.1 GB download when the
+# pinned version is already extracted and the marker matches.
+$runtimeMarker = Join-Path $bin 'version.txt'
+$runtimeId = "audio.cpp-$audioVersion-cuda12.4"
+$existingExe = if (Test-Path -LiteralPath $bin) {
+    Get-ChildItem -Path $bin -Recurse -Filter 'audiocpp_cli.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+} else { $null }
+$runtimeReady = $existingExe -and
+    (Test-Path -LiteralPath $runtimeMarker) -and
+    ((Get-Content -Raw -LiteralPath $runtimeMarker).Trim() -eq $runtimeId)
+if (-not $runtimeReady) {
+    if (Test-Path -LiteralPath $bin) { Remove-Item -Recurse -Force -LiteralPath $bin }
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
+    Write-Host "Baixando audio.cpp v$audioVersion (bin + cudart, ~1,1 GB)..."
+    Get-File (Join-Path $downloads $binZipName) "$release/$binZipName" $binZipSha
+    Get-File (Join-Path $downloads $cudartZipName) "$release/$cudartZipName" $cudartZipSha
+    Write-Host 'Extraindo audio.cpp e as DLLs CUDA...'
+    Expand-Archive -LiteralPath (Join-Path $downloads $binZipName) -DestinationPath $bin -Force
+    Expand-Archive -LiteralPath (Join-Path $downloads $cudartZipName) -DestinationPath $bin -Force
+    $exe = Get-ChildItem -Path $bin -Recurse -Filter 'audiocpp_cli.exe' | Select-Object -First 1
+    if (-not $exe) { throw "audiocpp_cli.exe not found in the audio.cpp release archive." }
+    Get-ChildItem -Path $bin -Recurse -Filter '*.dll' | ForEach-Object {
+        $target = Join-Path $exe.DirectoryName $_.Name
+        if ($_.FullName -ne $target) { Copy-Item -LiteralPath $_.FullName -Destination $target -Force }
+    }
+    [IO.File]::WriteAllText($runtimeMarker, $runtimeId, (New-Object Text.UTF8Encoding($false)))
+    Remove-Item -LiteralPath (Join-Path $downloads $binZipName), (Join-Path $downloads $cudartZipName) -Force -ErrorAction SilentlyContinue
+} else {
+    Write-Host "audio.cpp v$audioVersion ja instalado; pulando download do runtime."
+}
+$exe = Get-ChildItem -Path $bin -Recurse -Filter 'audiocpp_cli.exe' | Select-Object -First 1
+if (-not $exe) { throw "audiocpp_cli.exe not found - delete .trabalho/tts/audio.cpp and re-run npm run preparar:tts." }
+[IO.File]::WriteAllText((Join-Path $bin 'cli-path.txt'), $exe.FullName, (New-Object Text.UTF8Encoding($false)))
+
+# Standalone GGUF (tokenizer + 24 kHz codec are embedded).
+Write-Host 'Baixando o GGUF q8_0 do Higgs (~5,1 GB)...'
+Get-File (Join-Path $weights $ggufName) $ggufUrl $ggufSha
+Assert-Size (Join-Path $weights $ggufName) $ggufSize
+
+# Default Brazilian female reference voice from the public Chatterbox demo.
+Write-Host 'Baixando a voz de referencia pt-BR...'
 $prompt = 'https://storage.googleapis.com/chatterbox-demo-samples/mtl-v3-single-language-prompts/pt-br/pt_br_f2.wav'
-Get-Asset 't3_pt_br.safetensors' "$ptbr/t3_pt_br.safetensors" '074aaf65255eb9cb960288f7cc72e09d3b5008f6e0b14868c0d4e5b0bd7cbb6c'
-Get-Asset 's3gen_v3.pt' "$ptbr/s3gen_v3.pt" 'f7abce4b196dae2d08d9296cbebc6521b046079577643b42a19a03499d08721e'
-Get-Asset 'grapheme_mtl_merged_expanded_v1.json' "$ptbr/grapheme_mtl_merged_expanded_v1.json" '69632f47220a788a52ce2661d096453c5655e9bf25289d89a8d832c46ee07dbf'
-Get-Asset 've.pt' "$base/ve.pt" '4b16d836bc598509860f6fa068165a8bb5e9ac84f05582dfcf278a5a372879f1'
-Get-Asset 'pt_br_f2.wav' $prompt 'b74124fa87356241316d2d55b8f9dfea1da57f08325f63e9198e33f755659482'
-& $python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))'
+Get-File (Join-Path $weights 'pt_br_f2.wav') $prompt 'b74124fa87356241316d2d55b8f9dfea1da57f08325f63e9198e33f755659482'
+
+# The transcript materially improves Higgs voice cloning. Keep it next to the
+# WAV; `voice.py` reads `<reference>.txt` automatically.
+$referenceText = 'Oi, tudo bem? Hoje o tempo est\u00e1 \u00f3timo pra ir \u00e0 praia de Copacabana.'
+& $python -c "from pathlib import Path; Path(r'$weights/pt_br_f2.txt').write_text('''$referenceText''', encoding='utf-8')"
 Assert-Succeeded
-Write-Host 'TTS environment ready.'
+
+Remove-Item -Recurse -Force $downloads -ErrorAction SilentlyContinue
+
+& $exe.FullName --version
+Assert-Succeeded
+& $exe.FullName --list-devices
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning 'audio.cpp did not list CUDA devices; check the NVIDIA driver and the CUDA 12.4 runtime.'
+}
+Write-Host 'Higgs TTS 3 q8_0 GGUF + audio.cpp ready.'

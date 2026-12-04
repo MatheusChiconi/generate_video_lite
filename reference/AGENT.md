@@ -12,29 +12,55 @@ the contracts. When in doubt, run `npm run proximo` — it encodes the order.
 | `uv` | `uv --version` | version banner |
 | Git | `git --version` | version banner |
 | Google Chrome | install normally | Playwright drives it via `channel: 'chrome'` |
-| NVIDIA driver (CUDA 12.8) | `nvidia-smi` | GPU listed |
+| NVIDIA driver (CUDA 12.4 runtime) | `nvidia-smi` | GPU listed; 8 GB+ VRAM |
 | Android platform-tools | `adb --version` | only for native Android |
 
-`npm run doctor` checks all of it. `npm run doctor -- --tts` also imports
-Torch and tests CUDA.
+`npm run doctor` checks all of it. `npm run doctor -- --tts` also runs the
+`audiocpp_cli` binary and lists its devices.
 
-No standalone Python is required: `scripts/setup-tts.ps1` creates a private
-venv with `uv`, clones the pinned Chatterbox source and downloads the weights,
-verifying each SHA256. It downloads ~10 GB. The mock voice needs none of it.
+No standalone Python model runtime is required: `scripts/setup-tts.ps1` creates
+a small venv with `uv` (numpy + soundfile only), downloads the prebuilt
+audio.cpp Windows CUDA 12.4 runtime, downloads the standalone q8_0 GGUF, and
+fetches the reference voice, verifying sizes and SHA256. It downloads ~6.2 GB.
+The mock voice needs none of it.
 
 ### TTS setup facts
 
-* Model: `ResembleAI/Chatterbox-Multilingual-pt-br`, revision
-  `b3952f18bc2eaa72b9bd7c17d2c4653bcad4770d`.
-* Base weights: `ResembleAI/chatterbox`, revision
-  `5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18` (`ve.pt`).
-* Default voice: `pt_br_f2.wav` from the public Chatterbox demo.
-* The pinned clone is the **HF Space**, whose package lives at
-  `<clone>/chatterbox/src`; `voice.py` also accepts `<clone>/src`.
-* Do not swap the model or reference: pacing (`temperature .68`, `cfg .5`) is
-  calibrated for this setup.
-* Check free space (`npm run status`); `.trabalho/uv-cache` duplicates the
-  venv (hardlinks), so deleting both frees less than the sum suggests.
+* Model: **Higgs Audio v3 TTS 4B**, q8_0 GGUF from
+  `audio-cpp/audio.cpp-gguf`:
+  `Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf` —
+  5,095,359,136 bytes, SHA256
+  `cfa5cc01adcd199dfcf1baf0f610aa474cda83418fd1802aa6defa82d956a0e4`.
+  Standalone: tokenizer and 24 kHz codec are embedded.
+* Runtime: **audio.cpp v0.9.7**, prebuilt Windows x64 CUDA 12.4:
+  `audio-v0.9.7-bin-windows-x64-cuda12.4.zip` +
+  `audio-v0.9.7-cudart-windows-x64-cuda12.4.zip` from
+  `github.com/0xShug0/audio.cpp/releases`. The setup extracts both, finds
+  `audiocpp_cli.exe`, copies every DLL next to it and writes
+  `.trabalho/tts/audio.cpp/cli-path.txt`.
+* Family `higgs_audio_tts`, task `tts` (`clon` is the current alias), backend
+  `cuda`. The CLI command is built in `voice.py`:
+  `--model <gguf> --text … --voice-ref … --reference-text … --seed …
+  --temperature .8 --top-k 30 --top-p .8 --max-tokens 2048 --out …`.
+* Default voice: `pt_br_f2.wav` plus `pt_br_f2.txt` (the transcript improves
+  cloning). The clip comes from the public Chatterbox demo; replace it with
+  your own licensed/consented voice for other projects.
+* Sampling: `temperature .8`, `top_p .8`, `top_k 30`, `max_tokens 2048`
+  (25 tokens ≈ 1 s of audio). Seeds are deterministic per line.
+* Output is 24 kHz mono; `voice.py` trims it and `assemble` resamples to 48 kHz.
+* VRAM: q8_0 is ~5.1 GB; an 8 GB RTX 4060 works (community-tested on Windows
+  11), 16 GB+ is comfortable. No PyTorch/transformers/bitsandbytes involved.
+* The setup is idempotent: `.trabalho/tts/audio.cpp/version.txt` lets a re-run
+  skip the 1.1 GB runtime download; the GGUF/reference are checked by SHA256.
+  `npm run voz` never downloads. Only `npm run limpar -- --tts` (or deleting
+  `.trabalho/tts`) forces a fresh install.
+* The NVIDIA driver is enough; no CUDA Toolkit is required. The prebuilt binary
+  uses the vendored CUDA 12.4 runtime DLLs next to the exe. A system CUDA 12.x
+  is not used by default, to avoid DLL mismatches.
+* Do not swap the model silently: run `check-voice`, `check-sync` and a preview
+  after changing voice/model, because pacing and timbre change.
+* Check free space (`npm run status`); the GGUF + runtime + extracted DLLs use
+  ~7 GB before the venv/cache.
 
 ## Project layout
 
@@ -50,7 +76,7 @@ src/Video.tsx             Remotion stage (zoom, pointer, spotlight, captions)
 src/types.ts              shared types
 scripts/capture.ts        Playwright desktop/phone-profile capture
 scripts/capture-android.ts native Android via adb + uiautomator
-scripts/voice.py          Chatterbox takes + assemble
+scripts/voice.py          Higgs q8_0 GGUF takes via audio.cpp + assemble
 scripts/voice-mock.mjs    silent narration with real timings
 scripts/render.ts         Remotion render + FFmpeg mux + validation + SRT
 scripts/roteiro.mjs       simple lesson compiler
@@ -114,6 +140,8 @@ output/                   tutorial(-mobile).mp4, legendas*.srt, capitulos*.txt
 ### Pacing
 
 The pt-BR voice speaks ~0.44–0.50 s/word; the fitter may accelerate ≤1.20×.
+Higgs is conversational, so re-run `check-sync` after changing the reference
+voice or the model.
 
 * comfortable: `words × 0.55 s` of window (recommended);
 * hard floor: `words × 0.50 s ≤ window × 1.2` or the plan check fails;
@@ -200,10 +228,15 @@ downstream (`voz --mobile`, `render --mobile`, checks `--mobile`) is identical.
 ## Voice
 
 `npm run voz` → takes on the GPU + assemble. Each line (and pause part) is
-synthesized with a deterministic seed, trimmed by an RMS gate, fitted into its
-window with `ffmpeg atempo` (≤1.20×), faded and mixed into
-`public/voz/narracao.wav` (48 kHz mono) plus one WAV per line. `tempos.json`
-records the final per-line/per-part timing and is validated by the render.
+synthesized with the **Higgs Audio v3 TTS 4B q8_0 GGUF** through
+`audiocpp_cli`, using a deterministic seed and the default pt-BR reference
+voice, trimmed by an RMS gate, fitted into its window with `ffmpeg atempo`
+(≤1.20×), faded and mixed into `public/voz/narracao.wav` (48 kHz mono) plus one
+WAV per line. `tempos.json` records the final per-line/per-part timing and is
+validated by the render.
+
+Higgs outputs 24 kHz mono; `assemble` resamples to 48 kHz and writes PCM-16, so
+the renderer and `check-voice` contracts did not change.
 
 Useful phases:
 
@@ -213,7 +246,20 @@ Useful phases:
 npm run voz:mock
 ```
 
-Pauses are declared in the roteiro, so TTS and mock never diverge.
+Options: `--backend cuda|cpu|vulkan|metal|best`, `--cli PATH`, `--model PATH`,
+`--reference PATH`, `--reference-text "…"`, `--max-tokens`, `--temperature`,
+`--top-p`, `--top-k`, `--seed`. The reference transcript is read from
+`<reference>.txt` when present. `voice.py` locates the CLI through
+`.trabalho/tts/audio.cpp/cli-path.txt` (written by the setup) and passes the
+reference WAV + transcript on every request.
+
+Inline control tags (`<|emotion:…|>`, `<|prosody:pause|>`, `<|sfx:…|>`) are
+supported by the model but should stay out of tutorial narration; if used, they
+count as words for pacing. Pauses are declared in the roteiro, so TTS and mock
+never diverge.
+
+Licensing: audio.cpp is Apache-2.0; the Higgs weights are research/non-commercial
+with a Creator Use Grant (attribution for monetized videos). See SKILL.md §4.
 
 ## Stage
 
@@ -271,4 +317,4 @@ All print `FAIL <reason>` and exit non-zero on the first problem; most print a
 - [ ] sync reviewed: `check-sync` (+ `--mobile`), no `erro`
 - [ ] stills reviewed: `quadros`; preview reviewed
 - [ ] final validated: `check-video` (+ `--mobile`)
-- [ ] outputs delivered: MP4 + SRT + chapters + updated source files
+- [ ] outputs delivered: MP4 + SRT + chapters + `creditos.txt` (Higgs) + updated source files

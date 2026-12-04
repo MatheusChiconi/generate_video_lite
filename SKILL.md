@@ -1,6 +1,6 @@
 ---
 name: video-tutorial
-description: Produces didactic, narrated, subtitled tutorial/promo videos of an application, full-screen style, with a simulated pointer, zoom and chapters. Works for desktop web apps (1920x1080, mouse) and mobile editions (1080x1920 portrait, fingertip taps): mobile web via a Playwright phone profile, native Android via adb + uiautomator, native iOS via Mac + Appium. Plan the lesson, capture the interface, generate pt-BR narration locally with Chatterbox TTS on CUDA, render with Remotion + FFmpeg, and validate every output. Includes a self-contained demo site, a state-machine CLI (`doctor`, `proximo`, `pipeline`), a simple lesson compiler, and end-to-end self-tests that run in an isolated workspace.
+description: Produces didactic, narrated, subtitled tutorial/promo videos of an application, full-screen style, with a simulated pointer, zoom and chapters. Works for desktop web apps (1920x1080, mouse) and mobile editions (1080x1920 portrait, fingertip taps): mobile web via a Playwright phone profile, native Android via adb + uiautomator, native iOS via Mac + Appium. Plan the lesson, capture the interface, generate pt-BR narration locally with Higgs TTS 3 (4B) Q8_0 GGUF via audio.cpp on CUDA (5.1 GB model, fits 8 GB VRAM), render with Remotion + FFmpeg, and validate every output. Includes a self-contained demo site, a state-machine CLI (`doctor`, `proximo`, `pipeline`), a simple lesson compiler, and end-to-end self-tests that run in an isolated workspace.
 ---
 
 # Full-screen narrated video tutorials
@@ -15,8 +15,9 @@ chapters, an SRT and a chapter index.
   (Playwright phone profile), native Android (adb + uiautomator), native iOS
   (Mac + Appium, same record format).
 
-Everything below assumes Windows + PowerShell, an NVIDIA GPU and a web app in a
-browser. The pipeline itself is cross-platform apart from the TTS setup.
+Everything below assumes Windows + PowerShell, an NVIDIA GPU (8 GB minimum
+with the q8_0 GGUF, 16 GB+ comfortable) and a web app in a browser. The pipeline
+itself is cross-platform apart from the TTS setup.
 
 > **For agents:** this file is the fast path. Deep details live in
 > `reference/AGENT.md`; known failures and fixes in `reference/PITFALLS.md`.
@@ -26,7 +27,8 @@ browser. The pipeline itself is cross-platform apart from the TTS setup.
 
 1. Copy **both** `reference/` and `tests/` into a new empty project.
    `npm install` there.
-2. `npm run doctor` — fix any `FAIL` it prints. Then `npm run testar` once to
+2. `npm run doctor` — fix any `FAIL` it prints. For real narration, run
+   `npm run preparar:tts` once (~6.2 GB, CUDA). Then `npm run testar` once to
    prove the machine (runs in `.trabalho/selftest`, never touches your files).
 3. Write the lesson:
    * new lesson: `src/roteiro-simples.json` + `npm run roteiro`
@@ -47,12 +49,13 @@ line with the exact command.
 
 | Command | What it does |
 | --- | --- |
-| `npm run doctor` | checks Node/FFmpeg/Chrome/Git/uv/GPU/disk/TTS; `--tts` tests CUDA |
+| `npm run doctor` | checks Node/FFmpeg/Chrome/Git/uv/GPU/disk/TTS; `--tts` runs audio.cpp and lists devices |
 | `npm run proximo` | prints the **single next stage**, reason and command; `--json`, `--mobile`, `--mock` |
 | `npm run pipeline` | runs stages in order; `--until preview\|final\|check`, `--mock`, `--serve DIR`, `--app URL`, `--strict-sync`, `--mobile` |
 | `npm run roteiro` / `roteiro:mobile` | compiles the simple lesson into `src/roteiro*.json` |
+| `npm run preparar:tts` | sets up audio.cpp CUDA + Higgs TTS 3 q8_0 GGUF (~6.2 GB) |
 | `npm run capturar` / `capturar:mobile` | Playwright capture; `--serve DIR` or `--app URL` |
-| `npm run voz` / `voz:mobile` | Chatterbox narration on the GPU |
+| `npm run voz` / `voz:mobile` | Higgs TTS 3 q8_0 narration via audio.cpp on the GPU |
 | `npm run voz:mock` / `voz:mock:mobile` | silent narration with valid timings (no GPU) |
 | `npm run checar:sync` | audits whether actions happen after the words; suggests `effects` |
 | `npm run quadros` / `quadros:mobile` | renders 2 stills per shot (no full encode) |
@@ -130,13 +133,67 @@ then `scripts/capture-android.ts`. Native iOS needs a Mac + Appium
 
 ## 4. Voice
 
-`npm run voz` synthesizes each line on the GPU with deterministic seeds, trims
-silence, fits takes into their windows (≤1.20×), and writes
-`public/voz/narracao.wav`, per-line WAVs and `tempos.json`. Use
-`npm run voz:mock` for a silent track with real timings. Re-generate one line:
-`.trabalho\tts-venv\Scripts\python.exe -B scripts/voice.py takes --only <id>`
-then `assemble`. If a take does not fit, shorten the sentence or enlarge
-`start/limit`.
+`npm run voz` synthesizes each line on the GPU with **Higgs TTS 3 (4B) Q8_0
+GGUF** through **audio.cpp**, in pt-BR, using the default Brazilian reference
+voice (`pt_br_f2.wav` plus its transcript), deterministic seeds, silence
+trimming, and window fitting (≤1.20×). It writes `public/voz/narracao.wav`
+(48 kHz mono), per-line WAVs and `tempos.json`. Use `npm run voz:mock` for a
+silent track with real timings.
+
+Model: `audio-cpp/audio.cpp-gguf` →
+`Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf` (5.1 GB,
+standalone — tokenizer and 24 kHz codec are embedded). Runtime: prebuilt
+**audio.cpp v0.9.7** for Windows x64 CUDA 12.4 (`audiocpp_cli.exe` + cudart
+DLLs). No PyTorch, transformers or Python model code; the venv only has
+`numpy`/`soundfile` for the mix.
+
+The q8_0 GGUF fits an **8 GB RTX 4060** (community-tested on Windows 11); 16 GB+
+is comfortable. Below 8 GB use `voz:mock` or the hosted Boson API.
+`npm run preparar:tts` downloads the runtime + model once (~6.2 GB). **`npm run
+voz` never downloads**, and re-running the setup skips the runtime/GGUF already
+present; only `npm run limpar -- --tts` (or deleting `.trabalho/tts`) forces a
+fresh download.
+
+The NVIDIA driver is enough; you do **not** need the CUDA Toolkit. The setup
+vendors the matching CUDA 12.4 runtime DLLs next to the prebuilt binary
+(~607 MB), so it does not depend on a system CUDA install. If a CUDA 12.x
+toolkit is present, the skill still uses the vendored runtime to avoid DLL
+mismatches.
+
+Re-generate one line:
+
+```powershell
+.trabalho\tts-venv\Scripts\python.exe -B scripts/voice.py takes --only <id>
+.trabalho\tts-venv\Scripts\python.exe -B scripts/voice.py assemble
+```
+
+Swap the voice, backend or CLI:
+
+```powershell
+npm run voz -- --reference C:\voz\minha-voz.wav --reference-text "transcrição exata do clipe"
+npm run voz -- --backend cpu          # fallback lento, sem CUDA
+npm run voz -- --cli C:\tools\audiocpp_cli.exe --model C:\models\higgs-q8_0.gguf
+```
+
+The transcript may also live in `<reference>.txt`; it materially improves
+cloning. Keep one short, clean clip (3–10 s, one speaker, no music).
+
+Higgs is invoked as
+`audiocpp_cli --task tts --family higgs_audio_tts --model <gguf> --backend cuda
+--text … --voice-ref … --seed … --temperature .8 --top-k 30 --top-p .8`.
+`--task clon` is the same path in current audio.cpp; `tts` is kept for
+compatibility. Higgs understands inline tags (`<|emotion:…|>`,
+`<|style:…|>`, `<|prosody:pause|>`, `<|sfx:laughter|>Haha`). The tutorial wants
+neutral, didactic narration, so only use them when a shot really needs the
+effect; tags count as words for pacing. If a take does not fit, shorten the
+sentence or enlarge `start/limit` — do not speed past 1.20×.
+
+> **License:** Higgs TTS 3 is research/non-commercial, with a **Creator Use
+> Grant** that allows monetized videos and podcasts **with attribution**. Put
+> `Este áudio foi criado com o Higgs Audio da Boson AI — https://www.boson.ai/higgs-audio`
+> in the video description or credits. The audio.cpp runtime is Apache-2.0; only
+> the weights carry the Higgs license. Embedding the model in a product/SaaS or
+> reselling it needs a commercial license, and voice cloning requires consent.
 
 ## 5. Stage
 
@@ -154,14 +211,18 @@ animation engines (rendering is frame-by-frame and out of order).
 3. `npm run previa` + `node tests/check-video.mjs --previa`.
 4. `npm run renderizar` + `node tests/check-video.mjs`.
 5. Deliver `output/tutorial.mp4`, `legendas.srt`, `capitulos.txt` (and the
-   `-mobile` variants). All validators must pass.
+   `-mobile` variants). With Higgs, `creditos.txt` carries the attribution line
+   required by the Creator Use Grant — include it in the video description.
+   All validators must pass.
 
 ## 7. When something fails
 
-* `npm run doctor` first.
+* `npm run doctor` first; `npm run doctor -- --tts` runs the audio.cpp CLI and
+  lists devices.
 * `npm run proximo` tells you the single next action.
 * `reference/PITFALLS.md` maps every known error to its fix.
-* `npm run status` / `npm run limpar` manage disk (TTS is ~10 GB).
+* `npm run status` / `npm run limpar` manage disk (GGUF ~5.1 GB + runtime
+  ~1.1 GB + extracted DLLs).
 
 Do not edit `src/captures*.json` or `public/capturas/` by hand; re-capture.
 Do not point the capture at production data; everything on screen is fictional.

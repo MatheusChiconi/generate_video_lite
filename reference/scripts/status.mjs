@@ -27,8 +27,9 @@ function size(dir) {
 const targets = [
   ['node_modules', 'dependências npm + Chrome do Remotion', 'npm run limpar -- --deps'],
   ['.trabalho', 'previews, bundles, tomadas e quadros', 'npm run limpar'],
-  ['.trabalho/tts-venv', 'ambiente Python do TTS', 'npm run limpar -- --tts'],
-  ['.trabalho/tts/modelo', 'pesos do Chatterbox', 'npm run limpar -- --tts'],
+  ['.trabalho/tts-venv', 'ambiente Python do assemble (numpy/soundfile)', 'npm run limpar -- --tts'],
+  ['.trabalho/tts/audio.cpp', 'runtime audio.cpp + DLLs CUDA', 'npm run limpar -- --tts'],
+  ['.trabalho/tts/modelo', 'GGUF q8_0 do Higgs (~5,1 GB) + voz de referência', 'npm run limpar -- --tts'],
   ['.trabalho/uv-cache', 'cache de wheels do uv', 'npm run limpar -- --tts'],
   ['public/capturas', 'screenshots das capturas', 'necessário para re-renderizar'],
   ['public/voz', 'narração desktop', 'necessário para re-renderizar'],

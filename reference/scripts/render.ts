@@ -5,7 +5,7 @@
 //   4. FFmpeg muxes the narration, normalizes loudness, embeds chapters;
 //   5. ffprobe asserts codec, resolution, fps, frame count, duration,
 //      chapters and a full decode pass;
-//   6. writes legendas.srt and capitulos.txt next to the MP4.
+//   6. writes legendas.srt, capitulos.txt and (for Higgs) creditos.txt next to the MP4.
 //
 // Usage:  npm run previa       (960x540 preview into .trabalho/previa/)
 //         npm run renderizar   (1920x1080 final into output/)
@@ -126,6 +126,13 @@ async function main() {
     writeFileSync(resolve(output, `legendas${suffix}.srt`), srt, 'utf8');
     writeFileSync(resolve(output, `capitulos${suffix}.txt`),
       roteiro.chapters.map(({ title, at }) => `${stamp(at, '.').slice(0, 8)}  ${title}`).join('\n') + '\n', 'utf8');
+    // Higgs TTS 3's Creator Use Grant requires attribution in the video
+    // description or credits. Ship the line with the deliverables.
+    if ((timing.models ?? []).some(({ model }) => /higgs/i.test(model))) {
+      writeFileSync(resolve(output, `creditos${suffix}.txt`),
+        'Narração: Este áudio foi criado com o Higgs Audio da Boson AI — https://www.boson.ai/higgs-audio\n'
+        + 'Inclua esta linha na descrição do vídeo (ou nos créditos).\n', 'utf8');
+    }
   }
   console.log(`${DURATION} s · ${filename}`);
 }
