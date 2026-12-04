@@ -60,3 +60,10 @@ assets, browser and dependencies between runs. Run each command with
    settings for recording and verification.
 3. Run `node tests/benchmark-motion.mjs desktop` for seven warmed preview trios.
    Results and stills live under `.trabalho/motion-audit/`.
+
+Run `npm exec -- tsx tests/render-motion.mjs compare desktop` and the same
+command with `mobile` to make 1× playback samples of the chapter card,
+callout and confirmation. Check the three variants in each edition's
+`comparison/` directory. The variants share captures, narration and timings.
+On a regular lesson, `npm run quadros -- --motion-audit` shows which cues
+were scheduled at the effective preset and why others were omitted.

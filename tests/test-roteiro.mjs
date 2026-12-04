@@ -82,7 +82,11 @@ try {
 
   const desktopInput = join(work, 'src/roteiro-simples.json');
   const desktopOutput = join(work, 'src/roteiro.json');
-  const explicit = { overrides: { meta: 'none', home: 'promo' } };
+  const explicit = {
+    overrides: { meta: 'none', home: 'promo' },
+    callouts: { meta: 'Meta de faturamento' },
+    confirmations: { final: 'Meta salva' },
+  };
   writeFileSync(desktopInput, JSON.stringify(simple({ motion: explicit })));
   assert.deepEqual(compile('desktop').motion, explicit);
   const before = readFileSync(desktopOutput, 'utf8');
@@ -93,7 +97,9 @@ try {
   assert.equal(readFileSync(desktopOutput, 'utf8'), before);
 
   for (const motion of [null, [], 'none', { preset: 'none' }, { duration: 10 },
-    { overrides: [] }, { overrides: { meta: null } }, { preset: 'off', overrides: { missing: 'promo' } }]) {
+    { overrides: [] }, { overrides: { meta: null } }, { preset: 'off', overrides: { missing: 'promo' } },
+    { callouts: [] }, { callouts: { meta: ' ' } }, { callouts: { meta: 'á'.repeat(33) } },
+    { confirmations: { final: false } }, { preset: 'off', confirmations: { missing: 'Salvo' } }]) {
     writeFileSync(desktopInput, JSON.stringify(simple({ motion })));
     for (const option of ['--dry-run', '--no-check']) {
       const result = spawnSync(process.execPath, ['scripts/roteiro.mjs', option], { cwd: work, encoding: 'utf8' });

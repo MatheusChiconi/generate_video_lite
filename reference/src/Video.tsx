@@ -18,17 +18,17 @@ import type { Timing } from './types';
 import type { Capture, Frame } from './types';
 import { displayedSection, stageFrame } from './stage';
 import { planMotion, resolveMotion } from './motion';
-import type { TraceSignal } from './motion';
-import { MotionTrace, SectionUnderline } from './MotionLayer';
+import type { MotionSignal } from './motion';
+import { MotionLayer } from './MotionLayer';
 import './video.css';
 
 // Optional per-shot tuning lives in src/effects.json (and roteiro.effects).
 // Shots whose spotlight should render in "success green" (saved, confirmed…).
 const SUCCESS = new Set(['gravado']);
 
-type StageProps = { shot: Shot; previous?: Shot; frame: number; edition: EditionKind; trace?: TraceSignal };
+type StageProps = { shot: Shot; previous?: Shot; frame: number; edition: EditionKind; signal?: MotionSignal };
 
-function Stage({ shot, previous, frame, edition, trace }: StageProps) {
+function Stage({ shot, previous, frame, edition, signal }: StageProps) {
   const { roteiro, captures } = EDITIONS[edition];
   const page: Frame = roteiro.frame ?? DEFAULT_FRAME;
   const touch = roteiro.pointer === 'touch';
@@ -60,7 +60,7 @@ function Stage({ shot, previous, frame, edition, trace }: StageProps) {
       </g>}
     </svg>
 
-    {trace && <MotionTrace signal={trace} focus={focus} frame={frame} width={AREA_W} height={AREA_H} />}
+    {signal && <MotionLayer signal={signal} frame={frame} width={AREA_W} height={AREA_H} />}
 
     {/* re-drawn <select> popup */}
     {showChoices && <div className="stage-options" style={{
@@ -107,29 +107,24 @@ export function TutorialVideo({ timing, edition }: VideoProps) {
   const captions = cues.find(({ start, end }) => frame / FPS >= start && frame / FPS < end);
   const graphics = useMemo(() => resolveMotion(roteiro.motion) === 'off'
     ? undefined : planMotion(data, cues), [data, roteiro, cues]);
-  const signals = graphics?.get(shot.id);
-  const trace = signals?.trace;
-  const underline = signals?.underline;
+  const signal = graphics?.get(shot.id)?.signals.find(({ start, end }) => frame >= start && frame < end);
+  const hideSection = signal?.kind === 'chapter' && frame > signal.start && frame < signal.end - 1;
   const captionAtTop = roteiro.captions?.[shot.id] === 'top';
   const captionStyle = captionAtTop
     ? { top: compact ? 96 : 84, bottom: 'auto' }
     : compact ? { bottom: '26px' } : undefined;
   return <AbsoluteFill style={{ background: '#101014' }}>
-    <Stage shot={shot} previous={previous} frame={frame} edition={edition}
-      trace={trace && frame >= trace.start && frame < trace.end ? trace : undefined} />
+    <Stage shot={shot} previous={previous} frame={frame} edition={edition} signal={signal} />
     <div className="stage-header" style={compact ? { transform: 'scale(1.35)', transformOrigin: 'top left' } : undefined}>
       <b style={theme.header || theme.headerInk ? {
         ...(theme.header ? { background: theme.header } : {}),
         ...(theme.headerInk ? { color: theme.headerInk } : {}),
       } : undefined}>{roteiro.label ?? 'Tutorial'}</b>
-      <span style={theme.section || theme.sectionInk ? {
+      <span style={theme.section || theme.sectionInk || hideSection ? {
         ...(theme.section ? { background: theme.section } : {}),
         ...(theme.sectionInk ? { color: theme.sectionInk } : {}),
-      } : undefined} className={underline && frame >= underline.start && frame < underline.end ? 'motion-section' : undefined}>
-        {section}
-        {underline && frame >= underline.start && frame < underline.end &&
-          <SectionUnderline signal={underline} frame={frame} />}
-      </span>
+        ...(hideSection ? { visibility: 'hidden' } : {}),
+      } : undefined}>{section}</span>
       <small>Dados fictícios</small>
     </div>
     <div className="stage-caption" style={captionStyle}>

@@ -3,25 +3,29 @@
 //   npm run quadros                 -> desktop, escala 0.5
 //   npm run quadros -- --full       -> escala 1
 //   npm run quadros -- --shot meta  -> só um shot
+//   npm run quadros -- --motion-audit -> inclui stills de motion e relatório por shot
 //   npm run quadros:mobile
 //
 // Saída: .trabalho/quadros-<edition>/<shot>-acao.png e <shot>-fim.png
 
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { bundle } from '@remotion/bundler';
 import { renderStill, selectComposition } from '@remotion/renderer';
-import { EDITIONS, FPS } from '../src/edition';
+import { EDITIONS, FPS, subtitleCues } from '../src/edition';
 import { actionFraction } from '../src/effects';
+import { planMotion, resolveMotion } from '../src/motion';
 import type { Timing } from '../src/types';
 
 const args = process.argv.slice(2);
 const mobile = args.includes('--mobile');
 const full = args.includes('--full');
+const motionAudit = args.includes('--motion-audit');
 const shotIndex = args.indexOf('--shot');
 const only = shotIndex >= 0 ? args[shotIndex + 1] : null;
 const edition = mobile ? 'mobile' : 'desktop';
-const { roteiro, shots, captures } = EDITIONS[edition];
+const data = EDITIONS[edition];
+const { roteiro, shots, captures } = data;
 const voiceDir = resolve('public', mobile ? 'voz-mobile' : 'voz');
 
 const timingPath = resolve(voiceDir, 'tempos.json');
@@ -49,6 +53,26 @@ if (!selected.length) {
 }
 
 async function main() {
+  const graphics = motionAudit ? planMotion(data, subtitleCues(timing)) : undefined;
+  if (graphics) {
+    const report = {
+      edition,
+      preset: resolveMotion(roteiro.motion),
+      shots: selected.map(({ id }) => {
+        const shot = graphics.get(id);
+        return {
+          id,
+          preset: shot?.preset ?? resolveMotion(roteiro.motion, id),
+          signals: shot?.signals.map(({ kind, start, end, card }) => ({
+            kind, start, end, still: Math.floor((start + end - 1) / 2), label: card?.text,
+          })) ?? [],
+          skipped: shot?.skipped ?? [{ kind: 'all', reason: 'window' }],
+        };
+      }),
+    };
+    writeFileSync(resolve(work, 'motion-audit.json'), JSON.stringify(report, null, 2) + '\n');
+    console.log(`motion: ${report.preset} · ${work}/motion-audit.json`);
+  }
   console.log(`quadros: ${edition} · ${selected.length} shot(s) · escala ${full ? 1 : 0.5}`);
   const serveUrl = await bundle({
     entryPoint: resolve('src/index.tsx'),
@@ -65,13 +89,16 @@ async function main() {
     const action = capture.kind === 'leitura' || capture.kind === 'rolagem'
       ? 0.5
       : actionFraction(shot.id, capture.kind, duration, roteiro.effects);
-    const moments = [
-      ['acao', action],
-      ['fim', 0.94],
-    ] as const;
+    const ordinaryMoments = [['acao', action], ['fim', 0.94]] as const;
+    const moments: [string, number][] = ordinaryMoments
+      .map(([label, fraction]) => [
+        label, Math.min(shot.last - 1, Math.max(shot.first, Math.round(shot.first + fraction * duration))),
+      ]);
+    for (const { kind, start, end } of graphics?.get(shot.id)?.signals ?? []) {
+      moments.push([`motion-${kind}`, Math.floor((start + end - 1) / 2)]);
+    }
 
-    for (const [label, fraction] of moments) {
-      const frame = Math.min(shot.last - 1, Math.max(shot.first, Math.round(shot.first + fraction * duration)));
+    for (const [label, frame] of moments) {
       const output = resolve(work, `${shot.id}-${label}.png`);
       await renderStill({
         composition, serveUrl, output, frame,

@@ -24,6 +24,11 @@
     { "id": "gravado", "start": 65.30, "limit": 70.60, "text": "Depois de salvar, confira o valor gravado na tabela." },
     { "id": "final", "start": 71.30, "limit": 81.10, "text": "Resumindo: filtre a equipe, edite a meta, revise e salve. Use sempre dados fictícios nas demonstrações." }
   ],
+  "motion": {
+    "preset": "subtle",
+    "callouts": { "meta": "Meta de faturamento" },
+    "confirmations": { "gravado": "Meta salva" }
+  },
   "cuts": [
     [0, "menu", "Introdução"],
     [14, "equipe", "Filtro por equipe"],

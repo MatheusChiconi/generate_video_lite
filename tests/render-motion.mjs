@@ -7,12 +7,12 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { bundle } from '@remotion/bundler';
-import { openBrowser, renderStill, selectComposition } from '@remotion/renderer';
+import { openBrowser, renderMedia, renderStill, selectComposition } from '@remotion/renderer';
 
 const mode = process.argv[2];
 const edition = process.argv[3];
-assert.ok(['record', 'verify'].includes(mode) && ['desktop', 'mobile'].includes(edition),
-  'Uso: tsx tests/render-motion.mjs record|verify desktop|mobile');
+assert.ok(['record', 'verify', 'compare'].includes(mode) && ['desktop', 'mobile'].includes(edition),
+  'Uso: tsx tests/render-motion.mjs record|verify|compare desktop|mobile');
 const mobile = edition === 'mobile';
 const suffix = mobile ? '-mobile' : '';
 const work = resolve('.trabalho', 'motion-audit', edition);
@@ -38,13 +38,17 @@ function sampleFrames() {
   }))].sort((a, b) => a - b);
 }
 
-async function renderer(name, motion) {
+function variantFor(preset) {
+  const variant = { ...roteiro };
+  if (preset === undefined) delete variant.motion;
+  else variant.motion = { ...(typeof roteiro.motion === 'object' ? roteiro.motion : {}), preset };
+  return variant;
+}
+
+async function prepare(motion) {
   let prepared = bundles.get(motion);
   if (!prepared) {
-    const variant = { ...roteiro };
-    if (motion === undefined) delete variant.motion;
-    else variant.motion = motion;
-    writeFileSync(file, JSON.stringify(variant));
+    writeFileSync(file, JSON.stringify(variantFor(motion)));
     const serveUrl = await bundle({
       entryPoint: resolve('src/index.tsx'), outDir: resolve(work, 'bundle', motion ?? 'absent'),
     });
@@ -52,7 +56,11 @@ async function renderer(name, motion) {
     prepared = { serveUrl, composition };
     bundles.set(motion, prepared);
   }
-  const { serveUrl, composition } = prepared;
+  return prepared;
+}
+
+async function renderer(name, motion) {
+  const { serveUrl, composition } = await prepare(motion);
   const dir = resolve(work, name);
   mkdirSync(dir, { recursive: true });
   return async (frames) => {
@@ -84,12 +92,66 @@ async function compareFrames(render, frames, expected, label) {
   assert.deepEqual(pending, [], `${label}: mismatch in frames ${pending.join(', ')}`);
 }
 
+const landmarks = [
+  { id: 'menu', kind: 'chapter', label: 'Introdução' },
+  { id: 'meta', kind: 'focus', label: 'Meta de faturamento' },
+  { id: 'gravado', kind: 'confirmation', label: 'Meta salva' },
+];
+
+async function demoSignals(preset) {
+  const { subtitleCues } = await import('../src/edition.ts');
+  const { planMotion } = await import('../src/motion.ts');
+  const plan = planMotion({ roteiro: variantFor(preset), shots, captures }, subtitleCues(timing));
+  return landmarks.map(({ id, kind, label }) => {
+    const signal = plan.get(id)?.signals.find((cue) => cue.kind === kind);
+    assert.ok(signal && signal.card?.text === label, `${edition}/${preset}: missing ${kind} on ${id}`);
+    assert.ok(signal.end - signal.start >= 24, `${edition}/${preset}: ${kind} is too brief`);
+    if (id === 'menu') assert.ok(signal.start < fps, `${edition}/${preset}: chapter starts after the first second`);
+    return signal;
+  });
+}
+
+function ffmpeg(args) {
+  const result = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+}
+
+async function renderComparison() {
+  const subtle = await demoSignals('subtle');
+  const promo = await demoSignals('promo');
+  const ranges = landmarks.map(({ id }, index) => {
+    const shot = shots.find((candidate) => candidate.id === id);
+    return [
+      Math.max(shot.first, Math.min(subtle[index].start, promo[index].start) - 10),
+      Math.min(shot.last - 1, Math.max(subtle[index].end, promo[index].end) + 16),
+    ];
+  });
+  const compareDir = resolve(work, 'comparison');
+  mkdirSync(compareDir, { recursive: true });
+  for (const preset of ['off', 'subtle', 'promo']) {
+    const { serveUrl, composition } = await prepare(preset);
+    for (const [index, frameRange] of ranges.entries()) {
+      await renderMedia({ serveUrl, composition, inputProps, puppeteerInstance, frameRange,
+        outputLocation: resolve(compareDir, `${preset}-${index}.mp4`), codec: 'h264',
+        scale: .5, concurrency: 2, pixelFormat: 'yuv420p', x264Preset: 'ultrafast', overwrite: true });
+    }
+    const list = resolve(compareDir, `${preset}.txt`);
+    writeFileSync(list, ranges.map((_, index) => `file '${preset}-${index}.mp4'`).join('\n') + '\n');
+    ffmpeg(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart',
+      resolve(compareDir, `${preset}.mp4`)]);
+  }
+  writeFileSync(resolve(compareDir, 'ranges.json'), JSON.stringify({ edition, fps, ranges }, null, 2) + '\n');
+  console.log(`motion comparison: ${compareDir} (off, subtle, promo)`);
+}
+
 try {
   const manifest = resolve(work, 'baseline.json');
   if (mode === 'record') {
     const hashes = await (await renderer('baseline', undefined))(sampleFrames());
     writeFileSync(manifest, JSON.stringify(hashes, null, 2) + '\n');
     console.log(`motion stills: recorded ${Object.keys(hashes).length} baseline frames (${edition})`);
+  } else if (mode === 'compare') {
+    await renderComparison();
   } else {
     const baseline = JSON.parse(readFileSync(manifest, 'utf8'));
     const legacyFrames = Object.keys(baseline).map(Number);
@@ -98,22 +160,17 @@ try {
         `legacy RGBA in ${edition} (${preset ?? 'absent'})`);
     }
 
-    const { subtitleCues } = await import('../src/edition.ts');
-    const { planMotion } = await import('../src/motion.ts');
     for (const preset of ['subtle', 'promo']) {
-      const plan = planMotion({ roteiro: { ...roteiro, motion: preset }, shots, captures }, subtitleCues(timing));
-      const traces = [...plan.values()].flatMap(({ trace }) => trace ?? []);
-      const underlines = [...plan.values()].flatMap(({ underline }) => underline ?? []);
-      assert.ok(traces.length > 0 && underlines.length > 0, `${edition} ${preset}: both indications must occur in the demo`);
+      const signals = await demoSignals(preset);
       const frameOf = (signal) => Math.floor((signal.start + signal.end - 1) / 2);
-      const frames = [...new Set([...traces, ...underlines].map(frameOf))].sort((a, b) => a - b);
+      const frames = signals.map(frameOf);
       const ordered = await (await renderer(preset, preset))(frames);
       const shuffled = [...frames.filter((_, i) => i % 2).reverse(), ...frames.filter((_, i) => i % 2 === 0)];
       await compareFrames(await renderer(`${preset}-shuffled`, preset), shuffled, ordered,
         `frame order in ${edition} (${preset})`);
       const inactive = await (await renderer(`${preset}-control`, 'off'))(frames);
       for (const frame of frames) assert.notEqual(ordered[frame], inactive[frame], `no visible signal at frame ${frame}`);
-      console.log(`motion stills: ${edition} ${preset}, ${traces.length} traces and ${underlines.length} underlines`);
+      console.log(`motion stills: ${edition} ${preset}, abertura, chamada e confirmação`);
     }
     console.log(`motion stills: ${edition} baseline RGBA and frame-order checks passed`);
   }

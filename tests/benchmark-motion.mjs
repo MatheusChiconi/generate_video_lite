@@ -23,7 +23,8 @@ const median = (values) => {
 };
 
 function preview(preset) {
-  writeFileSync(file, JSON.stringify({ ...roteiro, motion: preset }));
+  const motion = { ...(typeof roteiro.motion === 'object' ? roteiro.motion : {}), preset };
+  writeFileSync(file, JSON.stringify({ ...roteiro, motion }));
   const start = performance.now();
   const run = spawnSync(npm, ['run', `previa${edition === 'mobile' ? ':mobile' : ''}`], {
     encoding: 'utf8', shell: process.platform === 'win32',

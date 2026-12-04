@@ -1,93 +1,108 @@
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DEFAULT_FRAME, EDITIONS, FPS, subtitleCues } from '../src/edition.ts';
-import { firstFrameAt, planMotion, resolveMotion, signalEnvelope, traceEnvelope, traceWindow } from '../src/motion.ts';
-import { MotionTrace, SectionUnderline } from '../src/MotionLayer.tsx';
+import { DEFAULT_FRAME, FPS } from '../src/edition.ts';
+import { confirmationWindow, firstFrameAt, focusWindow, intersects, motionBounds, planMotion, resolveMotion,
+  signalEnvelope } from '../src/motion.ts';
+import { MotionLayer } from '../src/MotionLayer.tsx';
 import { displayedSection, stageFrame } from '../src/stage.ts';
 
 assert.equal(resolveMotion(), 'off');
 assert.equal(resolveMotion({}), 'subtle');
 assert.equal(resolveMotion({ preset: 'off', overrides: { save: 'promo' } }, 'save'), 'off');
 assert.equal(resolveMotion({ overrides: { save: 'none' } }, 'save'), 'off');
-assert.equal(resolveMotion({ preset: 'promo', overrides: { save: 'off' } }, 'save'), 'off');
 assert.equal(resolveMotion({ preset: 'promo', overrides: { save: 'subtle' } }, 'save'), 'subtle');
 assert.equal(resolveMotion({ overrides: {} }, 'constructor'), 'subtle');
 assert.equal(firstFrameAt(101, (p) => p >= .25), 25);
 assert.equal(firstFrameAt(101, (p) => p > .25), 26);
 assert.equal(firstFrameAt(101, (p) => p > 1), 101);
 
-const shot = { id: 'action', first: 50, last: 151, section: 'Editar' };
-assert.deepEqual(traceWindow(shot, 'clique', 7, { action: .5 }), { start: 94, end: 101 });
-assert.deepEqual(traceWindow(shot, 'texto', 7, { action: .5 }), { start: 93, end: 100 });
-assert.deepEqual(traceWindow(shot, 'lista', 7, { action: .99 }), { start: 120, end: 127 });
-assert.equal(traceWindow(shot, 'clique', 7, { action: .1 }), undefined);
-assert.equal(traceWindow({ ...shot, last: 51 }, 'leitura', 7), undefined);
-assert.equal(traceWindow(shot, 'apontar', 7), undefined);
-assert.equal(traceWindow(shot, 'rolagem', 7), undefined);
-assert.equal(displayedSection({ ...shot, id: 'other-nav' }, { ...shot, id: 'first-nav', section: 'Anterior' }), 'Anterior');
+const action = { id: 'action', first: 50, last: 151, section: 'Editar' };
+assert.deepEqual(focusWindow(action, 'clique', 36, { action: .5 }), { start: 74, end: 101 });
+assert.deepEqual(focusWindow(action, 'texto', 36, { action: .5 }), { start: 74, end: 100 });
+assert.deepEqual(focusWindow(action, 'lista', 36, { action: .99 }), { start: 91, end: 127 });
+assert.equal(focusWindow(action, 'clique', 36, { action: .1 }), undefined);
+assert.equal(focusWindow({ ...action, last: 51 }, 'leitura', 36), undefined);
+assert.equal(focusWindow(action, 'apontar', 36), undefined);
+assert.equal(focusWindow(action, 'rolagem', 36), undefined);
+assert.equal(displayedSection({ ...action, id: 'other-nav' }, { ...action, id: 'first-nav', section: 'Anterior' }), 'Anterior');
+assert.equal(confirmationWindow(action, { kind: 'clique' }, 36), undefined);
+assert.deepEqual(confirmationWindow({ ...action, last: 231 }, { kind: 'clique', after: 'after.png' }, 36, { action: .5 }),
+  { start: 162, end: 198 });
 
-const timing = { duration: 82, speech: [{ id: 'voice', text: 'Uma legenda curta.', start: 0, end: 1 }], models: [] };
-for (const [edition, data] of Object.entries(EDITIONS)) {
-  const page = data.roteiro.frame ?? DEFAULT_FRAME;
-  const cues = subtitleCues(timing);
-  assert.equal(planMotion(data, cues).size, 0, 'existing lessons do not animate');
+const portrait = { width: 1080, height: 1920, pageWidth: 432, pageHeight: 768 };
+const shots = [
+  { id: 'menu', section: 'Introdução', first: 0, last: 120 },
+  { id: 'meta', section: 'Editar', first: 120, last: 300 },
+  { id: 'lista', section: 'Editar', first: 300, last: 460 },
+  { id: 'gravado', section: 'Revisão', first: 460, last: 620 },
+];
+const cues = [{ text: 'Bem-vindo! Vamos editar a meta.', start: .3, end: 10 }];
+
+for (const page of [DEFAULT_FRAME, portrait]) {
+  const touch = page.width < page.height;
+  const clip = (kind) => ({ kind, before: 'before.png',
+    box: { x: page.pageWidth * .42, y: page.pageHeight * .43, width: page.pageWidth * .16, height: 32 } });
+  const captures = {
+    menu: clip('leitura'), meta: { ...clip('texto'), after: 'after.png' },
+    lista: { ...clip('lista'), after: 'after.png', options: ['Norte', 'Sul'], selected: 0 },
+    gravado: clip('leitura'),
+  };
+  const base = { frame: page, pointer: touch ? 'touch' : 'mouse', effects: { meta: .58, lista: .65 } };
+  const lesson = (motion, captions, records = captures) => ({ shots, captures: records, roteiro: { ...base, motion, captions } });
+  assert.ok([...planMotion(lesson(undefined), cues).values()].every(({ preset, signals }) => preset === 'off' && !signals.length));
+
   for (const preset of ['subtle', 'promo']) {
-    const roteiro = { ...data.roteiro, motion: preset };
-    const plan = planMotion({ ...data, roteiro }, cues);
-    const signals = [...plan.values()].flatMap(({ underline, trace }) => [underline, trace].filter(Boolean));
-    assert.ok(signals.length);
-    const samples = [];
-    for (const [i, signal] of signals.entries()) {
-      const previous = signals[i - 1];
-      if (previous) {
-        assert.ok(signal.start >= previous.end);
-        assert.ok(signal.start - previous.start >= Math.ceil(FPS / 3));
-      }
-      assert.equal(signal.end - signal.start, preset === 'subtle' ? 7 : 11);
-      const mid = Math.floor((signal.start + signal.end - 1) / 2);
+    const motion = { preset, callouts: { meta: 'Meta de faturamento' }, confirmations: { gravado: 'Meta salva' } };
+    const plan = planMotion(lesson(motion), cues);
+    for (const [id, kind, label] of [['menu', 'chapter', 'Introdução'], ['meta', 'focus', 'Meta de faturamento'],
+      ['gravado', 'confirmation', 'Meta salva']]) {
+      const signal = plan.get(id).signals.find((item) => item.kind === kind);
+      assert.equal(signal?.card?.text, label);
+      assert.ok(signal.end - signal.start >= 24);
       assert.equal(signalEnvelope(signal, signal.start).opacity, 0);
-      assert.equal(signalEnvelope(signal, mid).opacity, 1);
+      assert.equal(signalEnvelope(signal, Math.floor((signal.start + signal.end - 1) / 2)).opacity, 1);
       assert.equal(signalEnvelope(signal, signal.end - 1).opacity, 0);
+      if (id === 'menu') assert.ok(signal.start < FPS);
     }
-    for (const [id, settings] of plan) {
-      if (settings.underline) {
-        const signal = settings.underline;
+
+    const samples = [];
+    let previousSignal;
+    for (const [i, shot] of shots.entries()) {
+      for (const signal of plan.get(shot.id).signals) {
+        if (previousSignal) {
+          assert.ok(signal.start >= previousSignal.end);
+          assert.ok(signal.start - previousSignal.start >= Math.ceil(FPS / 3));
+        }
+        previousSignal = signal;
+        const margin = 24 * signal.unit;
         for (let frame = signal.start; frame < signal.end; frame++) {
-          samples.push({ frame, element: () => createElement(SectionUnderline, { signal, frame }) });
+          const scene = stageFrame(shot, captures[shot.id], captures[shots[i - 1]?.id], frame, page, touch, base.effects);
+          if (signal.kind === 'focus') assert.ok(!scene.showChoices);
+          for (const box of motionBounds(signal)) {
+            assert.ok(box.x >= margin && box.y >= margin && box.x + box.width <= page.width - margin);
+            assert.ok(box.y + box.height <= page.height - margin);
+            assert.ok(!intersects(box, scene.focus));
+          }
+          samples.push({ signal, frame });
         }
       }
-      if (!settings.trace) continue;
-      const index = data.shots.findIndex((candidate) => candidate.id === id);
-      const previous = data.shots[index - 1];
-      const capture = data.captures[id];
-      const safe = 24 * settings.trace.unit;
-      for (let frame = settings.trace.start; frame < settings.trace.end; frame++) {
-        const { focus, showChoices } = stageFrame(data.shots[index], capture,
-          previous && data.captures[previous.id], frame, page, roteiro.pointer === 'touch', roteiro.effects);
-        const box = traceEnvelope(focus, settings.trace);
-        assert.ok(!showChoices);
-        assert.ok(box.x >= safe && box.y >= safe);
-        assert.ok(box.x + box.width <= page.width - safe && box.y + box.height <= page.height - safe);
-        assert.ok(box.x + box.width <= focus.x || box.x >= focus.x + focus.width ||
-          box.y + box.height <= focus.y || box.y >= focus.y + focus.height, `${edition}/${id}/${frame}`);
-        samples.push({ frame, element: () => createElement(MotionTrace, {
-          signal: settings.trace, focus, frame, width: page.width, height: page.height,
-        }) });
-      }
     }
-    samples.sort((a, b) => a.frame - b.frame);
-    const ordered = samples.map(({ element }) => renderToStaticMarkup(element()));
-    const reversed = [...samples].reverse().map(({ element }) => renderToStaticMarkup(element()));
-    assert.deepEqual(reversed.reverse(), ordered, 'motion markup is independent of frame order');
+    const markup = ({ signal, frame }) => renderToStaticMarkup(createElement(MotionLayer, {
+      signal, frame, width: page.width, height: page.height,
+    }));
+    assert.deepEqual([...samples].reverse().map(markup).reverse(), samples.map(markup));
 
-    const oneActive = { ...roteiro, motion: { preset, overrides: Object.fromEntries(
-      data.shots.slice(0, -1).map(({ id }) => [id, 'none']),
-    ) } };
-    assert.ok([...planMotion({ ...data, roteiro: oneActive }, cues).keys()].every((id) => id === data.shots.at(-1).id));
-    const allTop = { ...roteiro, captions: Object.fromEntries(data.shots.map(({ id }) => [id, 'top'])) };
-    const longCues = [{ text: '漢'.repeat(66), start: 0, end: data.roteiro.duration }];
-    assert.equal(planMotion({ ...data, roteiro: allTop }, longCues).size, 0, 'uncertain caption geometry is reserved');
+    const disabled = planMotion(lesson({ ...motion, overrides: { gravado: 'none' } }), cues);
+    assert.deepEqual(disabled.get('gravado').signals, []);
+    const top = Object.fromEntries(shots.map(({ id }) => [id, 'top']));
+    const huge = [{ text: '漢'.repeat(66), start: 0, end: 30 }];
+    assert.ok([...planMotion(lesson(motion, top), huge).values()].every(({ signals }) => !signals.length));
+
+    const boxed = { ...captures,
+      meta: { ...captures.meta, box: { x: 10, y: 0, width: page.pageWidth / 5, height: page.pageHeight * .8 } } };
+    const withoutSpace = planMotion(lesson(motion, undefined, boxed), huge);
+    assert.ok(withoutSpace.get('meta').skipped.some(({ reason }) => reason === 'collision'));
   }
 }
-console.log('test-motion: OK (presets, timelines, cadência, legendas e geometria desktop/mobile).');
+console.log('test-motion: OK (presets, sinais, limites e ordem de frames desktop/mobile).');

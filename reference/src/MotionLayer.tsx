@@ -1,30 +1,34 @@
-import { signalEnvelope, traceAnchor } from './motion';
-import type { TraceSignal, UnderlineSignal } from './motion';
-import type { Rect } from './types';
+import { signalEnvelope } from './motion';
+import type { MotionSignal } from './motion';
 
-export function MotionTrace({ signal, focus, frame, width, height }: {
-  signal: TraceSignal; focus: Rect; frame: number; width: number; height: number;
+export function MotionLayer({ signal, frame, width, height }: {
+  signal: MotionSignal; frame: number; width: number; height: number;
 }) {
-  const { entry, opacity } = signalEnvelope(signal, frame);
-  const { x, y, angle } = traceAnchor(focus, signal.side, signal.length, signal.unit);
+  const { entry, opacity, offset } = signalEnvelope(signal, frame);
+  const { card, marker, kind, unit } = signal;
   const dash = signal.preset === 'promo'
-    ? { strokeDasharray: signal.length, strokeDashoffset: signal.length * (1 - entry) }
-    : undefined;
-  const path = `M0 0 H${signal.length}`;
-  return <svg className="stage-vector motion-trace" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-    <g transform={`translate(${x} ${y}) rotate(${angle})`} opacity={opacity}>
-      <path d={path} stroke={signal.support} strokeWidth={4 * signal.unit} fill="none" {...dash} />
-      <path d={path} stroke={signal.ink} strokeWidth={2 * signal.unit} fill="none" {...dash} />
-    </g>
-  </svg>;
-}
-
-export function SectionUnderline({ signal, frame }: { signal: UnderlineSignal; frame: number }) {
-  const { opacity } = signalEnvelope(signal, frame);
-  return <i className="motion-underline" aria-hidden="true" style={{
-    width: `${signal.share * 100}%`,
-    height: Math.min(4, 4 * signal.unit),
-    opacity,
-    background: `linear-gradient(${signal.support} 25%, ${signal.ink} 25% 75%, ${signal.support} 75%)`,
-  }} />;
+    ? { pathLength: 1, strokeDasharray: 1, strokeDashoffset: 1 - entry } : undefined;
+  const segments = marker ? [...marker.brackets, ...(marker.leader ? [marker.leader] : [])] : [];
+  const path = segments.map(([a, b]) => `M${a.x} ${a.y} L${b.x} ${b.y}`).join(' ');
+  return <div className="motion-layer" data-motion={kind} style={{ opacity }} aria-hidden="true">
+    {marker && <svg className="stage-vector" viewBox={`0 0 ${width} ${height}`}>
+      <path className="motion-draw" d={path} stroke={marker.support} strokeWidth={marker.stroke + 4 * unit}
+        strokeLinecap="round" fill="none" {...dash} />
+      <path className="motion-draw" d={path} stroke={marker.ink} strokeWidth={marker.stroke}
+        strokeLinecap="round" fill="none" {...dash} />
+    </svg>}
+    {card && <div className={`motion-card motion-card-${kind}`} style={{
+      left: card.box.x, top: card.box.y, width: card.box.width, height: card.box.height,
+      background: card.background, color: card.foreground, fontSize: card.font, gap: 14 * unit,
+      borderRadius: 18 * unit, padding: `0 ${20 * unit}px`, borderLeft: `${8 * unit}px solid ${card.accent}`,
+      transform: kind === 'chapter' && signal.preset === 'promo' ? `translateY(${offset}px)` : undefined,
+    }}>
+      {kind === 'confirmation' && <svg className="motion-confirmation-icon" width={38 * unit} height={38 * unit}
+        viewBox="0 0 38 38" fill="none">
+        <path className="motion-draw" d="M7 19l8 8 16-16" stroke="currentColor" strokeWidth={4.5}
+          strokeLinecap="round" strokeLinejoin="round" {...dash} />
+      </svg>}
+      <div className="motion-card-copy">{card.text}</div>
+    </div>}
+  </div>;
 }

@@ -56,6 +56,8 @@ export type MotionShotOverride = MotionPreset | 'none';
 export type Motion = MotionPreset | {
   preset?: MotionPreset;
   overrides?: Record<string, MotionShotOverride>;
+  callouts?: Record<string, string>;
+  confirmations?: Record<string, string>;
 };
 
 export type Roteiro = {

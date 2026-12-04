@@ -292,30 +292,37 @@ motion/framer-motion, anime.js, three.js, manim, etc.
 
 ### Motion graphics
 
-The optional layer draws a short marker outside the spotlight before an action
-and underlines the existing chip when the displayed section changes. It skips a
-cue when the full window cannot avoid the UI, pointer, popup or subtitles.
+The demo preview opens with a section card, labels the target before entering
+the sales goal and confirms the saved result. New lessons get section cards
+and target brackets automatically. The stage skips a cue if it cannot fit
+outside the spotlight, cursor, popup and subtitles for its whole window.
 
-| Preset | Behavior at 30 fps |
-| --- | --- |
-| `subtle` | 7-frame fades. The simple compiler emits this preset when `motion` is absent. |
-| `promo` | 11-frame cues with a longer marker drawn in one pass. |
-| `off` | Disables the layer. A compiled roteiro without `motion` resolves to `off`. |
+| Preset | Section | Target | Confirmation |
+| --- | --- | --- | --- |
+| `subtle` | 42 frames, fade | 36 frames, brackets and optional label | 36 frames, check and label |
+| `promo` | 60 frames, small entrance | 48 frames, drawn brackets and optional label | 48 frames, drawn check and label |
+| `off` | None | None | None |
 
-Both simple and compiled roteiros accept a preset string or an object with
-`preset` and `overrides`. An object without `preset` uses `subtle`. An override
-uses an exact capture ID from the lesson and can be `subtle`, `promo`, `off` or
-`none`. Global `off` wins even if an override requests motion.
+These are the maximum windows at 30 fps. A cue needs at least 24 safe frames.
+Both roteiro formats accept a preset string or an object. An object without
+`preset` uses `subtle`. An override uses an exact capture ID and can be
+`subtle`, `promo`, `off` or `none`. Global `off` wins. A compiled roteiro
+without `motion` resolves to `off`.
+
+`callouts` and `confirmations` map capture IDs to labels of up to 32
+characters. Put a confirmation on a shot that shows the verified result.
+An interaction waits for its captured `after` state. A reading shot waits
+for the camera to settle.
 
 ```json
 {
-  "label": "Meu App",
   "motion": {
-    "preset": "subtle",
-    "overrides": { "salvar": "none" }
+    "callouts": { "meta": "Meta de faturamento" },
+    "confirmations": { "gravado": "Meta salva" }
   },
   "beats": [
-    { "capture": "salvar", "section": "Editar", "text": "Clique em Salvar." }
+    { "capture": "meta", "section": "Editar", "text": "Digite a meta." },
+    { "capture": "gravado", "section": "Revisar", "text": "Confira a meta salva." }
   ]
 }
 ```
@@ -324,8 +331,11 @@ uses an exact capture ID from the lesson and can be `subtle`, `promo`, `off` or
 2. Set `"motion": "off"` in the simple roteiro to disable the whole lesson.
 3. Set `"motion": { "overrides": { "salvar": "none" } }` to skip one cut.
 
-Use `PRÓXIMO:` from the compiler or plan check to fix an invalid preset or a
-stale shot ID. Use `npm run previa` to review the cues before delivery.
+Use `PRÓXIMO:` from the compiler or plan check to fix an invalid preset, ID or
+label. Run `npm run previa` (or `npm run previa:mobile`) and watch at 1×.
+`npm run quadros -- --motion-audit` saves stills and a per-cut JSON report
+with the effective preset, cue windows and omission reasons. The equivalent
+command for portrait is `npm run quadros:mobile -- --motion-audit`.
 
 ## Validators
 
